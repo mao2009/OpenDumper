@@ -1,0 +1,17 @@
+[package]
+name = "opendumper-app"
+description = "Application API and ports for OpenDumper, shared by CLI and MCP."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+opendumper-core = { workspace = true }
+serde = { workspace = true }
+
+[lints]
+workspace = true

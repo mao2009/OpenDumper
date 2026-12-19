@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "layers": [
+    {
+      "name": "domain",
+      "crates": [
+        "opendumper-core"
+      ],
+      "description": "Media, track, quality and error value objects. No OS, device, CLI, MCP or GUI dependency."
+    },
+    {
+      "name": "application",
+      "crates": [
+        "opendumper-app"
+      ],
+      "description": "Application API, use cases and ports. No OS-specific I/O."
+    },
+    {
+      "name": "platform",
+      "crates": [
+        "opendumper-platform-linux"
+      ],
+      "description": "Linux device backend implementing application ports."
+    },
+    {
+      "name": "interface",
+      "crates": [
+        "opendumper"
+      ],
+      "description": "CLI adapter and composition root. A future MCP/GUI adapter belongs here too."
+    }
+  ],
+  "rules": {
+    "allow": [
+      {
+        "from": "application",
+        "to": "domain"
+      },
+      {
+        "from": "platform",
+        "to": "application"
+      },
+      {
+        "from": "platform",
+        "to": "domain"
+      },
+      {
+        "from": "interface",
+        "to": "domain"
+      },
+      {
+        "from": "interface",
+        "to": "application"
+      },
+      {
+        "from": "interface",
+        "to": "platform"
+      }
+    ],
+    "deny": [
+      {
+        "from": "domain",
+        "to": "application",
+        "reason": "Domain must not depend on use cases or ports."
+      },
+      {
+        "from": "domain",
+        "to": "platform",
+        "reason": "Domain must not depend on an OS backend."
+      },
+      {
+        "from": "domain",
+        "to": "interface",
+        "reason": "Domain must not depend on CLI, MCP or GUI."
+      },
+      {
+        "from": "application",
+        "to": "platform",
+        "reason": "Application defines ports; platform adapters implement them."
+      },
+      {
+        "from": "application",
+        "to": "interface",
+        "reason": "Application must not depend on an interface adapter."
+      },
+      {
+        "from": "platform",
+        "to": "interface",
+        "reason": "Platform backend must not depend on CLI, MCP or GUI."
+      }
+    ],
+    "banned_apis": [
+      {
+        "path": "std::env::set_var",
+        "reason": "Process-global environment mutation is not thread-safe; configuration is passed explicitly."
+      }
+    ],
+    "unsafe_policy": {
+      "mode": "deny"
+    }
+  },
+  "unclassified": {
+    "mode": "deny"
+  }
+}

@@ -1,0 +1,23 @@
+schema_version = 1
+
+[issue]
+id = "1"
+repository = "mao2009/OpenDumper"
+url = "https://github.com/mao2009/OpenDumper/issues/1"
+
+[change]
+allowed_paths = ["**"]
+forbidden_paths = ["LICENSE"]
+allow_dependency_manifest_changes = true
+max_changed_files = 120
+max_added_lines = 12000
+max_deleted_lines = 2000
+
+[checks]
+required = ["fmt", "clippy", "test", "build"]
+
+[convergence]
+require_approval = false
+
+[approval]
+required = false

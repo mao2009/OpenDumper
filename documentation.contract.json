@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "documentTypes": [
+    {
+      "name": "adr-index",
+      "paths": [
+        "docs/adr/README.md"
+      ],
+      "requiredMetadata": [],
+      "requiredSections": [],
+      "uniqueIds": false,
+      "allowEmptySections": true,
+      "bannedPlaceholders": []
+    },
+    {
+      "name": "adr",
+      "paths": [
+        "docs/adr/*.md"
+      ],
+      "filenamePattern": "^[0-9]{4}-[a-z0-9-]+\\.md$",
+      "requiredMetadata": [],
+      "requiredSections": [],
+      "uniqueIds": false,
+      "allowEmptySections": true,
+      "bannedPlaceholders": []
+    },
+    {
+      "name": "design",
+      "paths": [
+        "docs/*.md",
+        "docs/research/*.md"
+      ],
+      "requiredMetadata": [],
+      "requiredSections": [],
+      "uniqueIds": false,
+      "allowEmptySections": true,
+      "bannedPlaceholders": []
+    },
+    {
+      "name": "knowledge",
+      "paths": [
+        "knowledge/*.md"
+      ],
+      "requiredMetadata": [],
+      "requiredSections": [],
+      "uniqueIds": false,
+      "allowEmptySections": true,
+      "bannedPlaceholders": []
+    },
+    {
+      "name": "readme",
+      "paths": [
+        "README.md"
+      ],
+      "requiredMetadata": [],
+      "requiredSections": [],
+      "uniqueIds": false,
+      "allowEmptySections": true,
+      "bannedPlaceholders": []
+    },
+    {
+      "name": "agent-config",
+      "paths": [
+        "AGENTS.md"
+      ],
+      "requiredMetadata": [],
+      "requiredSections": [],
+      "uniqueIds": false,
+      "allowEmptySections": true,
+      "bannedPlaceholders": []
+    },
+    {
+      "name": "policy",
+      "paths": [
+        "CONTRIBUTING.md",
+        "SECURITY.md"
+      ],
+      "requiredMetadata": [],
+      "requiredSections": [],
+      "uniqueIds": false,
+      "allowEmptySections": true,
+      "bannedPlaceholders": []
+    }
+  ],
+  "changeRequirements": [],
+  "protected": {
+    "paths": [
+      "LICENSE"
+    ]
+  },
+  "exceptions": [],
+  "freshness": {
+    "checkImages": true
+  },
+  "overDocumentation": {
+    "maxBytesPerDocument": 262144,
+    "maxSectionsPerDocument": 60,
+    "maxAddedDocuments": 50,
+    "allowedDocumentTypes": [
+      "adr-index",
+      "adr",
+      "design",
+      "knowledge",
+      "readme",
+      "agent-config",
+      "policy"
+    ]
+  },
+  "markdownTables": []
+}
