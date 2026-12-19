@@ -23,8 +23,8 @@
 | Core Domain | 媒体・トラック・品質・エラーの値オブジェクトと不変条件 | `opendumper-core` |
 | Device Abstraction | ドライブ列挙・能力取得・読み取りのポート | `opendumper-app::ports` |
 | OS-specific Device Backend | Linux のデバイス実装 | `opendumper-platform-linux` |
-| Optical Disc Reading Backend | SCSI/MMC 読み取り戦略 | Phase 2 |
-| External Tool Backend | chdman 等の隔離実行 | Phase 3 |
+| Optical Disc Reading Backend | 既存ツール/ライブラリの統合と能力判定 | Phase 2 |
+| External Tool Backend | cdrdao/Aaru/Redumper/chdman 等の隔離実行と監視 | Phase 1-3 |
 | Image Format Backend | BIN/CUE, CHD, ISO 等 | Phase 2-3 |
 | Verification Engine | ハッシュ、DAT 照合、品質判定 | Phase 3 |
 | Archive Management | 出力先、上書き防止、中断/再開 | Phase 2-3 |
@@ -90,24 +90,54 @@ Phase 0 ではドライブ列挙のみ実行し、デバイス読み取りと MC
 
 ### 4.3 吸い出し (Phase 2 以降、未実装)
 
-想定:
+Reuse First (PRD-011) に基づく想定:
 
 ```text
 CLI/MCP -> Application API (DumpUseCase)
         -> DriveService (能力検出, 排他制御)
-        -> ReadStrategy (C2/サブチャンネル/速度/リトライ)
-        -> ImageWriter (BIN/CUE, CHD, ...)
-        -> QualityEvaluator -> JobReport
+        -> BackendRegistry (cdrdao / Aaru / Redumper / ...)
+        -> ExternalProcess (引数配列, timeout, cancel, stderr log)
+        -> ArtifactValidator (TOC/CUE/ハッシュ/セクタ数)
+        -> QualityEvaluator -> JobReport { job_state, quality }
 ```
 
-吸い出しエンジンと出力形式は分離する (ADR-0003)。
+- バックエンドは能力を宣言し、持たない能力を共通 API が保証しない (FR-027, FR-029)。
+- 吸い出しと出力形式は分離する (ADR-0003)。
+- 既存バックエンドで不足が確認されるまで自前の SCSI/MMC エンジンを作らない
+  (PRD-011, ADR-0010)。
+
+### 4.4 外部プロセス管理
+
+外部バックエンドを呼ぶ場合は以下を必須とする。
+
+- 実行ファイルは絶対パスまたは明示的に検証した `PATH` エントリ。
+- シェルを介さず `Command` に引数配列を渡す。媒体情報やファイル名を連結しない。
+- stdout/stderr を分離し、プロトコル出力とログを混ぜない。
+- タイムアウト、協調キャンセル、子プロセスとプロセスグループの終了確認。
+- 一時ディレクトリと部分成果物の扱いを決め、既存データを上書きしない。
+- ディスク交換検出とドライブ排他制御。
+- 出力の検証 (TOC、トラック数、セクタ数、ハッシュ) なしに成功としない。
+- バックエンド固有の再開と、ジョブの安全な再実行を区別する。
+
+### 4.5 ジョブ状態と保存品質
+
+ジョブ状態 (`JobState`) と保存品質 (`QualityState`) は別の型である
+(`opendumper-core::job`, `opendumper-core::quality`)。
+
+- `COMPLETED` は「ワーカーが終わった」だけであり、`VERIFIED` ではない。
+- `CONSISTENT` は複数読みの一致であり、真正性の保証ではない。
+- `VERIFIED` は媒体全体の外部参照一致を要求する。
+- `DEGRADED` / `UNKNOWN` は制約を必ず伴う。
+
+CLI JSON/MCP では別フィールドとして返す (FR-045, FR-048)。
 
 ## 5. ジョブモデル (提案)
 
 | 項目 | 内容 |
 | --- | --- |
 | `job_id` | UUID 等の一意 ID。ディレクトリ名に直接使わない。 |
-| 状態 | `queued` / `running` / `cancelling` / `cancelled` / `completed` / `failed` / `interrupted` |
+| ジョブ状態 | `QUEUED` / `RUNNING` / `COMPLETED` / `FAILED` / `CANCELLED` / `INTERRUPTED`（`opendumper-core::job`） |
+| 保存品質 | `UNKNOWN` / `READ_COMPLETE` / `CONSISTENT` / `VERIFIED` / `DEGRADED`（`opendumper-core::quality`） |
 | 進捗 | フェーズ、処理セクタ、総セクタ、速度、エラー数、経過時間 |
 | 成果物 | 出力パス、ハッシュ、品質レポート、ログ |
 | 再開情報 | 入力媒体指紋、設定、完了範囲、読み取り戦略の版 |
@@ -118,7 +148,7 @@ CLI/MCP -> Application API (DumpUseCase)
 
 ## 6. 品質モデル
 
-`opendumper-core::quality` に状態と根拠を置く。
+`opendumper-core::quality` に品質状態と根拠、`opendumper-core::job` にジョブ状態を置く。
 `VERIFIED` は媒体全体の外部参照一致を要求し、`CONSISTENT` は外部参照なしの相互一致に留める。
 判定条件は OD-012 で確定する。
 
@@ -137,19 +167,30 @@ Phase 0 CLI の対応 (提案):
 
 MCP では同じコードを構造化エラーとして返し、CLI の数値終了コードに依存しない。
 
-## 8. MCP 配置
+## 8. ライセンス境界
+
+- リンク (静的/動的/FFI) は結合著作物になり得る。GPL ライブラリをリンクする場合は
+  OpenDumper の配布ライセンスに影響する。
+- 外部プロセスとしての利用は別プログラムになり得るが、同梱・改変・データ受け渡しの
+  形態によっては義務が生じる。「分離すれば義務が消える」とは仮定しない。
+- MPL はファイル単位、LGPL は動的リンク等の条件、AGPL はネットワーク利用の条件を持つ。
+- MAME は全体 GPL だが、CHD 関連ファイルは BSD-3-Clause と明記されている。
+  バイナリ配布時は構成全体のライセンスを個別に確認する。
+- 法的判断は未確定であり、必要なら専門家確認を要する (`docs/research/reuse-evaluation.md`)。
+
+## 9. MCP 配置
 
 MCP は Application API のアダプタであり、Core やデバイスへ直接依存しない。
 プロトコル出力 (stdout) とログ (stderr) を分離する。
 詳細は `docs/mcp.md`。
 
-## 9. 設定・ログ
+## 10. 設定・ログ
 
 - 設定は明示的に渡す。`std::env::set_var` は禁止 (architecture contract)。
 - ログは `tracing` 候補。Phase 0 では未導入。
 - パスは `Path` で扱い、文字列連結で組み立てない。
 
-## 10. 未決事項
+## 11. 未決事項
 
 - Workspace 構成の正式承認 (OD-009)
 - MCP transport (OD-008)

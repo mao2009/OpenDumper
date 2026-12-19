@@ -74,3 +74,60 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
 - Analyzer を required status check にするか (QG-005)
 - 実機検証をリリースゲートにどう組み込むか (OD-015)
 - 重量級ツールの導入範囲 (NFR-010)
+
+## 6. Analyzer 必須化計画 (Round 2)
+
+### 6.1 現状
+
+- 4 種 (architecture, documentation, knowledge-base, quality-scope) は `tools/analyzers/` で完全 SHA 固定。
+- GitHub Actions の "Analyzers (advisory)" は実行されるが、**required status check ではない**。
+- 2026-12-19 の結果:
+  - architecture: PASS (UNRESOLVED あり)
+  - documentation: PASS_WORKTREE_ONLY (base に契約なし)
+  - knowledge-base: PASS
+  - quality-scope: PASS
+
+### 6.2 必須化の手順 (Owner 承認が必要)
+
+1. この PR をマージし、`main` に契約ファイルを導入する。
+2. 次の PR から documentation analyzer が base 契約を使った差分検証を行えることを確認する。
+3. フォローアップ Issue #3 で `documentation.contract.json` の `protected.paths` に契約ファイル自身を戻す。
+4. Analyzer の job 名を "Analyzers (advisory)" から "Analyzers" へ変更し、失敗をブロック扱いにする。
+5. GitHub の branch protection / ruleset で以下の required checks を設定する (Owner 承認後):
+   - Rust (fmt, clippy, test, build)
+   - MSRV (1.88, proposed)
+   - cargo deny (licenses, bans, sources)
+   - cargo audit (known vulnerabilities)
+   - Analyzers
+6. required check を有効にした後、Draft を解除する前に全 check が最終 HEAD で成功していることを確認する。
+
+**この PR の PASS_WORKTREE_ONLY は bootstrap 例外であり、恒久的な回避策にしない。**
+branch protection の変更はこのリポジトリからは行っていない。
+
+### 6.3 architecture-analyzer の UNRESOLVED
+
+2026-12-19 のレポートでは 6 件。すべて `#[cfg(test)]` のテストモジュールに対する
+AA-RS-008 warning である。
+
+| 対象ファイル | 原因 | cfg 条件 | 未解析範囲 |
+| --- | --- | --- | --- |
+| `crates/opendumper-app/src/service.rs` | テストモジュールが cfg-gated | `cfg(test)` | cfg 解決。両分岐を書かれた通りに解析するが、有効化条件は未解決 |
+| `crates/opendumper-core/src/disc.rs` | 同上 | `cfg(test)` | 同上 |
+| `crates/opendumper-core/src/error.rs` | 同上 | `cfg(test)` | 同上 |
+| `crates/opendumper-core/src/job.rs` | 同上 | `cfg(test)` | 同上 |
+| `crates/opendumper-core/src/quality.rs` | 同上 | `cfg(test)` | 同上 |
+| `crates/opendumper-platform-linux/src/lib.rs` | 同上 | `cfg(test)` | 同上 |
+
+- 解析対象範囲: ワークスペースの全 Rust ターゲット。
+- 未解析範囲: cfg 条件の真偽解決。テスト用コードは本番ビルドに含まれない。
+- 対応方針: テストモジュールを小さく保ち、`cargo test` / `clippy --all-targets` で別途検証する。
+  `--strict` は UNRESOLVED をエラー化するが、テストモジュールが存在する限り常に失敗するため
+  Phase 0 では使わない。これは UNRESOLVED を「適合確認済み」にするものではない。
+
+### 6.4 documentation bootstrap
+
+- 初回導入では base revision に `documentation.contract.json` が存在しないため、
+  trusted-contract 検証は `not-applicable` となり `PASS_WORKTREE_ONLY` になる。
+- これは PASS ではない。`main` に契約が入った後の PR で正式な差分検証を行う。
+- 初回導入の DOC206/DOC401 例外は `documentation.contract.json` と `docs/analyzers.md` に記録している。
+  例外を恒久的な回避手段にしない。

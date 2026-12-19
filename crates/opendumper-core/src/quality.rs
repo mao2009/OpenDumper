@@ -1,30 +1,31 @@
 //! Read-quality model.
 //!
-//! The state names are **provisional** until the Owner confirms the definitions
-//! in `docs/open-questions.md` (OD-012). They already encode the core
-//! rule: a read is never called verified merely because it succeeded twice.
+//! Quality describes the trustworthiness of the data, independently of the
+//! job lifecycle ([`crate::job::JobState`]). A finished job is not a verified
+//! dump, and matching reads are not proof of authenticity.
+//!
+//! The state names and conditions are **provisional** until the Owner confirms
+//! them (OD-012).
 
 use serde::{Deserialize, Serialize};
 
-/// Outcome of a dump or verification attempt.
+/// Quality of the produced data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum QualityState {
-    /// Data matched an external trusted reference for the whole media.
-    Verified,
-    /// Independent reads agreed with each other, but no trusted reference was
-    /// checked.
-    Consistent,
+    /// No quality evidence was collected, or the result is not usable.
+    Unknown,
     /// Every sector was returned without a reported error, with no further
     /// quality evidence.
     ReadComplete,
-    /// Some information could not be obtained, or reads disagreed and were
-    /// recovered by a documented fallback.
+    /// Independent reads agreed with each other, but no trusted external
+    /// reference was checked.
+    Consistent,
+    /// The whole media matched an external trusted reference.
+    Verified,
+    /// Some information could not be obtained, or a documented fallback was
+    /// used. This must be accompanied by limitations.
     Degraded,
-    /// The attempt did not produce a usable result.
-    Failed,
-    /// The attempt was cancelled by the caller.
-    Cancelled,
 }
 
 impl QualityState {
@@ -32,12 +33,11 @@ impl QualityState {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Verified => "VERIFIED",
-            Self::Consistent => "CONSISTENT",
+            Self::Unknown => "UNKNOWN",
             Self::ReadComplete => "READ_COMPLETE",
+            Self::Consistent => "CONSISTENT",
+            Self::Verified => "VERIFIED",
             Self::Degraded => "DEGRADED",
-            Self::Failed => "FAILED",
-            Self::Cancelled => "CANCELLED",
         }
     }
 
@@ -45,6 +45,12 @@ impl QualityState {
     #[must_use]
     pub const fn is_trusted(self) -> bool {
         matches!(self, Self::Verified)
+    }
+
+    /// Whether the state needs explicit limitations to be honest.
+    #[must_use]
+    pub const fn requires_limitations(self) -> bool {
+        matches!(self, Self::Unknown | Self::Degraded)
     }
 }
 
@@ -110,6 +116,13 @@ mod tests {
     fn consistent_is_not_trusted() {
         assert!(!QualityState::Consistent.is_trusted());
         assert!(QualityState::Verified.is_trusted());
+    }
+
+    #[test]
+    fn unknown_and_degraded_require_limitations() {
+        assert!(QualityState::Unknown.requires_limitations());
+        assert!(QualityState::Degraded.requires_limitations());
+        assert!(!QualityState::Consistent.requires_limitations());
     }
 
     #[test]

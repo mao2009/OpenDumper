@@ -15,6 +15,9 @@ technology where that is sound.
 - **CLI and MCP** are both first-class interfaces over one Application API.
 - **CD first**: CD-ROM, CD-DA, Mixed Mode, PC Engine CD-ROM² and PlayStation
   CD-ROM are the initial media targets.
+- **Reuse First**: existing OSS, libraries and external tools are preferred;
+  a proprietary dumping engine is not a project goal. Licenses are evaluated
+  as part of the technical and distribution decision, not as an early filter.
 - **Drive compatibility first**: drive capabilities are detected and the read
   strategy adapts; unsupported capabilities and quality loss are reported, never
   hidden.
@@ -31,8 +34,9 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 | --- | --- |
 | Rust workspace and Application API skeleton | implemented |
 | CLI `doctor` / `drives` | implemented |
+| Job state and preservation quality models | implemented (provisional) |
 | CLI dump/verify/convert/MCP operations | `NOT_IMPLEMENTED` stubs |
-| Dumping engine | not started |
+| Backend integration (cdrdao/Aaru/Redumper) | not started |
 | MCP server | not started |
 | GUI | not decided, not started |
 
@@ -57,6 +61,8 @@ The CLI supports `--json` for machine-readable output. Image-format selection
 - [CLI design](docs/cli.md) / [MCP design](docs/mcp.md)
 - [Technical research](docs/research/technical.md)
 - [Competitor research](docs/research/competitors.md)
+- [Reuse evaluation](docs/research/reuse-evaluation.md)
+- [PoC results](docs/research/poc-results.md)
 - [Dependency evaluation](docs/dependencies.md)
 - [Testing strategy](docs/testing.md)
 - [Quality gates](docs/quality-gates.md)

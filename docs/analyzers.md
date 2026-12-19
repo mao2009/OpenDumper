@@ -116,16 +116,19 @@ CI ではイベントの base SHA を渡す。初回 push や force push で bas
 アナライザー側のリポジトリは無断で変更しない。不足機能・不具合はこのリポジトリに記録し、
 改善 Issue 候補として Owner に提示する。
 
-## 8. Phase 0 の実行結果
+## 8. Phase 0 の実行結果 (Round 2)
 
 2026-12-19、base `origin/main` (`0d048598c87bcab8d8d7fe40249e6f581f966a91`) に対して実行:
 
-| ツール | 状態 | 備考 |
-| --- | --- | --- |
-| architecture-analyzer-rs | PASS | 違反 0。診断 5 件はすべて `UNRESOLVED` (cfg-gated なテストモジュール等)。未解析範囲は PASS の証明ではない |
-| documentation-analyzer-rs | PASS_WORKTREE_ONLY | base に契約が存在しない初回導入のため trusted-contract 検証は未実施。PASS ではない |
-| knowledge-base-rs | PASS | 違反 0、診断 0 |
-| quality-scope-analyzer-rs | PASS | HEAD `ddc3462a4ffa0251062e306332891b46c565139c`、base `0d048598...`。変更 70 ファイル / 追加 5953 行で予算内 |
+| ツール | 状態 | 診断/未解決 | 備考 |
+| --- | --- | --- | --- |
+| architecture-analyzer-rs | PASS | diagnostics 6 / UNRESOLVED 6 | すべて `#[cfg(test)]` モジュール。未解析範囲は適合の証明ではない |
+| documentation-analyzer-rs | PASS_WORKTREE_ONLY | - | base に契約がない bootstrap。PASS ではない |
+| knowledge-base-rs | PASS | 0 | 16 entries |
+| quality-scope-analyzer-rs | PASS | 0 | HEAD はコミット後に記録 |
+
+レポートは `target/analyzer-reports/summary.tsv` / `summary.json` に保存される。
+未実行のアナライザーを PASS と書かない。
 
 解析結果は実行時 HEAD に紐づく。この記録を更新するコミット自体が次の HEAD になるため、
 更新後の最終 HEAD での結果は PR コメントにも記録する。`target/` は git 管理外であり、
@@ -135,13 +138,10 @@ CI ではイベントの base SHA を渡す。初回 push や force push で bas
 代替ではない。Phase 0 では `converge` を使わず `check` のみを実行するため `false` とし、
 マージ承認は PR レビューで別途行う。
 
-レポートは `target/analyzer-reports/summary.tsv` / `summary.json` に保存される。
-未実行のアナライザーを PASS と書かない。
-
 ### 初回導入時の protected path
 
 `documentation.contract.json` の `protected.paths` は、base に契約がない初回導入では
 DOC206 (protected path modified without trusted-contract verification) を避けられないため、
 Phase 0 では `LICENSE` のみを保護する。契約ファイル自体の保護は、契約が main に存在する
-状態になった後のフォローアップ Issue で追加する。これは保護範囲の意図的な段階導入であり、
+状態になった後のフォローアップ Issue #3 で追加する。これは保護範囲の意図的な段階導入であり、
 保護を恒久的に外すものではない。

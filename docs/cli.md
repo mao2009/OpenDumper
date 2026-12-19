@@ -91,6 +91,28 @@ JSON 文書と終了コード 2 を返す。`--help` / `--version` は通常の�
 - エラーはスタックトレースではなく安定したコードとメッセージを返す。
 - ログ・進捗は JSON 出力に混ぜない (MCP では stdout を汚さない)。
 
+### 5.1 ジョブ結果 (提案)
+
+吸い出し系コマンドの `data` はジョブ状態と保存品質を別フィールドで返す。
+
+```json
+{
+  "job_id": "01J...",
+  "job_state": "COMPLETED",
+  "quality": {
+    "state": "CONSISTENT",
+    "evidence": [
+      { "kind": "double-read", "obtained": true, "detail": "2 reads agreed" }
+    ],
+    "limitations": ["no Redump DAT match was performed"]
+  },
+  "backend": { "name": "cdrdao", "version": "1.2.4" }
+}
+```
+
+`job_state: "COMPLETED"` は品質を意味しない。`quality.state` が `VERIFIED` でない限り
+検証済みと表示しない。`FAILED` / `CANCELLED` は `job_state` にのみ現れる。
+
 ## 6. 人間向け出力
 
 - `doctor`: チェックごとに `PASS/WARN/FAIL/SKIP` と理由。
@@ -111,6 +133,7 @@ opendumper doctor
 opendumper --json drives
 opendumper inspect --drive /dev/sr0
 opendumper dump --drive /dev/sr0 --format bin-cue --output ./out/game
+opendumper dump --backend auto --format chd --output ./out/game
 opendumper verify game.cue
 opendumper convert game.cue --format chd --output game.chd
 opendumper mcp serve
@@ -119,6 +142,8 @@ opendumper mcp serve
 ## 9. 未決事項
 
 - コマンド名・引数の最終確定 (Owner)
+- バックエンド選択の構文 (`--backend auto|cdrdao|aaru|redumper` は提案)
+- バックエンド固有オプションをどこまで公開するか (任意 SCSI は公開しない)
 - `--output` のファイル/ディレクトリ規則
 - 複数形式同時出力の構文
 - 進捗表示と TTY 検出

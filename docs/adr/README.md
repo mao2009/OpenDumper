@@ -10,6 +10,10 @@
 | [0006](0006-license-mit.md) | Keep the MIT license | Proposed |
 | [0007](0007-quality-state-model.md) | Evidence-based quality states | Proposed |
 | [0008](0008-analyzer-pins.md) | Pin the Owner's analyzers by full commit SHA | Proposed |
+| [0009](0009-reuse-first.md) | Reuse First | Accepted (Owner policy) |
+| [0010](0010-hybrid-backend-strategy.md) | Hybrid backend strategy | Proposed |
+| [0011](0011-job-vs-quality.md) | Separate job state from preservation quality | Proposed |
+| [0012](0012-license-follows-tech.md) | License decision follows technical selection | Proposed |
 
 Status vocabulary: Proposed, Accepted, Rejected, Superseded. An ADR marked
 Proposed is not an Owner decision. Owner decisions live in

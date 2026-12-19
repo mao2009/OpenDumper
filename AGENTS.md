@@ -16,6 +16,17 @@ agent rules still apply; this file adds project-specific constraints.
 - Do not copy proprietary ROMs, BIOS images or commercial disc images into the
   repository or tests.
 
+## Reuse First
+
+- Prefer existing OSS, libraries and external tools. Do not reimplement mature
+  technology without a proven gap (PRD-011).
+- Do not reject a candidate only because its license is GPL/LGPL/AGPL/MPL.
+  Record the license and the distribution consequences instead.
+- A new in-house dumping engine is not a goal. Propose it only with evidence,
+  alternatives and maintenance cost, in a separate Owner-approved Issue.
+- When integrating an external tool, treat its output as untrusted and verify
+  it before reporting success.
+
 ## Scope discipline
 
 - Work on one Issue per branch. State the Issue and its acceptance criteria

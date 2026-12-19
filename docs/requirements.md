@@ -47,6 +47,7 @@ DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象�
 | PRD-008 | ネットワーク | Offline First。外部データ取得は明示操作。無断テレメトリーなし。 | OWNER_CONFIRMED |
 | PRD-009 | 配布 | Portable First, Package Friendly。ポータブル版とインストール版の両方を正式とする。 | OWNER_CONFIRMED |
 | PRD-010 | UI | Headless First, GUI Ready。GUI 採用は未決定で、初期実装に含めない。 | OWNER_CONFIRMED |
+| PRD-011 | 実装方針 | Reuse First。既存 OSS・ライブラリ・外部ツールを最大限活用し、成熟技術を再実装しない。独自吸い出しエンジンは必須目標としない。GPL/LGPL/AGPL/MPL 等も調査対象から除外しない。ライセンスは技術選定と配布条件の評価後に決める。 | OWNER_CONFIRMED |
 
 ## 4. 機能要件
 
@@ -80,6 +81,16 @@ DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象�
 | FR-024 | 中断したジョブを再開できる。再開時に既存データを破壊しない。 | PROPOSED |
 | FR-025 | キャンセル要求を安全なチェックポイントで処理し、部分データと状態を失わない。 | PROPOSED |
 
+### 4.3a バックエンド再利用
+
+| ID | 要件 | 状態 |
+| --- | --- | --- |
+| FR-026 | 吸い出しバックエンドは既存 OSS (cdrdao, Aaru, Redumper 等) を候補として評価し、ドライブ能力・媒体・ライセンス・保守性に基づいて選択する。 | OWNER_CONFIRMED (方針 PRD-011) |
+| FR-027 | 複数バックエンドを統合できる抽象を設け、バックエンドが対応しない機能を共通 API が保証しない。 | PROPOSED |
+| FR-028 | 外部バックエンドはシェルを介さず、引数配列・許可リスト・タイムアウト・キャンセル・子プロセス終了管理・stdout/stderr 分離で実行する。 | OWNER_CONFIRMED (SAFE-005) / 詳細 PROPOSED |
+| FR-029 | バックエンドの検出・バージョン・能力を確認し、未対応機能とフォールバックによる品質低下を明示する。 | PROPOSED |
+| FR-029a | 既存バックエンドで要求を満たせない場合に限り、技術的根拠・代替案・保守負担を示して Owner に自前実装を提案する。 | OWNER_CONFIRMED (PRD-011) |
+
 ### 4.4 出力形式
 
 | ID | 要件 | 状態 |
@@ -92,6 +103,15 @@ DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象�
 | FR-035 | 情報欠落を伴う変換 (例: Mixed Mode CD の ISO 化) は明示的な拒否または警告・確認を必須とする。 | OWNER_CONFIRMED |
 | FR-036 | トラック単位・ディスク単位のハッシュと、変換前後の整合性検証を提供する。 | PROPOSED |
 | FR-037 | pregap, index, 音声トラック, サブチャンネル等の表現可否を形式ごとに明示する。 | PROPOSED |
+
+### 4.4a ジョブ状態と保存品質
+
+| ID | 要件 | 状態 |
+| --- | --- | --- |
+| FR-045 | ジョブ状態 (`QUEUED`/`RUNNING`/`COMPLETED`/`FAILED`/`CANCELLED`/`INTERRUPTED`) と保存品質 (`UNKNOWN`/`READ_COMPLETE`/`CONSISTENT`/`VERIFIED`/`DEGRADED`) を独立した値として表現する。 | PROPOSED (OD-012) |
+| FR-046 | ジョブの正常終了を保存品質の保証とみなさない。`COMPLETED` と `VERIFIED` を混同しない。 | OWNER_CONFIRMED (品質思想) / モデル PROPOSED |
+| FR-047 | 品質レポートは判定根拠、照合範囲、読み取り不能箇所、未取得情報、制約を含む。 | OWNER_CONFIRMED |
+| FR-048 | CLI JSON と MCP スキーマでジョブ状態と品質状態を別フィールドとして返す。 | PROPOSED |
 
 ### 4.5 検証・レポート
 
@@ -159,14 +179,14 @@ DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象�
 
 | ID | 状態 | 暫定条件 |
 | --- | --- | --- |
-| Q-001 | `VERIFIED` | 媒体全体が信頼できる外部参照と一致した。 |
-| Q-002 | `CONSISTENT` | 独立した複数回の読み取りが互いに一致したが、外部参照は未照合。 |
-| Q-003 | `READ_COMPLETE` | 全セクタがエラー報告なしで返ったが、追加の品質根拠がない。 |
-| Q-004 | `DEGRADED` | 情報の一部が取得できず、文書化されたフォールバックで読み取った。 |
-| Q-005 | `FAILED` | 使用可能な結果が得られなかった。 |
-| Q-006 | `CANCELLED` | 呼び出し元がキャンセルした。 |
+| Q-001 | `UNKNOWN` | 品質根拠がない、または結果が使用不能。 |
+| Q-002 | `READ_COMPLETE` | 全セクタがエラー報告なしで返ったが、追加の品質根拠がない。 |
+| Q-003 | `CONSISTENT` | 独立した複数回の読み取りが互いに一致したが、外部参照は未照合。 |
+| Q-004 | `VERIFIED` | 媒体全体が信頼できる外部参照と一致した。 |
+| Q-005 | `DEGRADED` | 情報の一部が取得できず、文書化されたフォールバックで読み取った。 |
 
 `CONSISTENT` は `VERIFIED` ではない。状態は必ず根拠と制約を伴う。
+`FAILED` / `CANCELLED` はジョブ状態であり、保存品質ではない (`crates/opendumper-core/src/job.rs`)。
 
 ## 8. スコープ外 (Phase 0)
 

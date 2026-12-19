@@ -11,11 +11,11 @@
 | --- | --- | --- | --- | --- |
 | Redumper | `superg/redumper` | GPL-3.0 | 2026-12-18 | 607 |
 | DiscImageCreator | `saramibreak/DiscImageCreator` | Apache-2.0 | 2026-12-16 | 709 |
-| Aaru | `aaru-dps/Aaru` | NOASSERTION (ライセンスファイル要確認) | 2026-12-12 | 649 |
+| Aaru | `aaru-dps/Aaru` | GPL-3.0 (`LICENSE`; README は GPL v2 と記載) | 2026-12-12 | 649 |
 | MPF (Media Preservation Frontend) | `SabreTools/MPF` | MIT | 2026-12-19 | 779 |
 | cdrdao | `cdrdao/cdrdao` | GPL-2.0 | 2026-12-12 | 108 |
 | GNU libcdio | `libcdio/libcdio-C` | GPL-3.0 | 2026-12-18 | 66 |
-| MAME (chdman) | `mamedev/mame` | NOASSERTION (複合ライセンス、要確認) | 2026-12-19 | 10827 |
+| MAME (chdman) | `mamedev/mame` | 全体 GPL。CHD 関連ファイルは BSD-3-Clause | 2026-12-19 | 10827 |
 | DVD2CHD | `Itsgopnik/DVD2CHD` | MIT | 2026-03-11 | 0 |
 | opticaldiscs-rs | `danifunker/opticaldiscs-rs` | MIT | 2026-11-15 | 1 |
 
@@ -32,8 +32,9 @@ cdparanoia の公式 GitHub リポジトリは今回特定できなかった。l
   音声オフセット自動補正、リードイン/リードアウト取得、保護解析、DVD/Blu-ray/ゲーム機媒体。
 - **互換性の注意**: README は PLEXTOR / MediaTek 系ドライブとの組み合わせを挙げている。
   一般的なドライブで同等の機能が使えるとは限らない。
-- ライセンスが GPL-3.0 のため、MIT の OpenDumper に **リンクして取り込まない**。
-  外部プロセスとして呼ぶ場合も、配布・依存の扱いを ADR で決める。
+- GPL-3.0 のため、リンクすると配布物全体が GPL の条件を受ける。MIT のまま配布できるかは
+  技術選定と配布形態の後の裁定 (OD-001)。外部プロセスとして呼ぶ場合も、同梱・データ交換を
+  含めて ADR で扱い、義務が消えると仮定しない。
 - 再利用候補: Redump 互換の出力仕様、オフセット検出手法の考え方、比較対象としての出力。
 - 差別化: Redumper が要求するドライブ能力を前提とせず、能力検出と段階的フォールバックを前面に出す。
 
@@ -48,7 +49,8 @@ cdparanoia の公式 GitHub リポジトリは今回特定できなかった。l
 ### Aaru (`aaru-dps/Aaru`)
 
 - 多様な媒体・ドライブ・形式を扱う保存スイート。独自アーカイブ形式 AaruFormat、GUI あり。
-- ライセンスは GitHub API で NOASSERTION。**実際の LICENSE を確認するまで採用判断しない。**
+- ライセンスは `LICENSE` が GPL-3.0、README は GPL v2 と記載しており不整合。.NET 10 が必要。
+  実際の配布条件を確認するまで採用・同梱判断をしない。
 - 再利用候補: 形式メタデータ、JSON サイドカー、保存ワークフローの考え方。
 - 差別化: OpenDumper は CD に集中し、CLI/MCP を必須にした軽量な保存ツールを目指す。
 
@@ -73,8 +75,8 @@ cdparanoia の公式 GitHub リポジトリは今回特定できなかった。l
 ### GNU libcdio (`libcdio/libcdio-C`, GPL-3.0)
 
 - CD の入力・制御ライブラリ。ISO9660/UDF 等のファイルシステムも扱う。
-- GPL-3.0 のため MIT プロジェクトにリンクしない。
-- `libcdio-rs` (crates.io, GPL-3.0-or-later) も同じ理由で不採用候補。
+- GPL-3.0。リンクは配布物全体のライセンスに影響する。具体的な不足が確認されるまで直接リンクしない (POC-08)。
+- `libcdio-rs` (crates.io, GPL-3.0-or-later) は MSRV 1.90。ライセンスを理由に調査対象からは除外しない。
 - 再利用候補: 仕様と TOC 構造の参照、外部ツール `cd-info` としての比較。
 
 ### cdparanoia / libcdio-paranoia
@@ -85,7 +87,7 @@ cdparanoia の公式 GitHub リポジトリは今回特定できなかった。l
 ### MAME chdman (`mamedev/mame`)
 
 - CHD の公式実装。`chdman createcd`, `verifycd`, `extractcd` 等。
-- MAME 全体は複合ライセンスで GitHub API は NOASSERTION。**chdman 部分のライセンスを個別に確認する。**
+- MAME 全体は GPL。`chdman.cpp` と CHD コアのファイルは BSD-3-Clause と明記されている。バイナリ配布時は構成全体を監査する。
 - OpenDumper では `chd-rs` (BSD-3-Clause) を主候補とし、chdman との相互運用検証を必須にする (OD-006)。
 - chdman を外部プロセスとして使う場合も、シェルを介さず引数配列で実行する。
 
@@ -133,9 +135,16 @@ cdparanoia の公式 GitHub リポジトリは今回特定できなかった。l
 - 既存 OSS へのバグ報告・パッチは、ライセンスと Owner の承認範囲で行う。
 - 既存プロジェクトを再実装すること自体を目的にしない。
 
-## 6. 未確認事項
+## 6. Round 2 の追記
 
-- Aaru の実際のライセンス (LICENSE ファイル)
+Reuse First (PRD-011) に基づく詳細な比較、ビルド/合成データ PoC、ライセンス履歴は
+[`docs/research/reuse-evaluation.md`](reuse-evaluation.md) と
+[`docs/research/poc-results.md`](poc-results.md) に記録した。
+本節の README ベースの記述は、それらの一次確認結果で置き換えない。
+
+## 7. 未確認事項
+
+- Aaru の README と LICENSE の不一致 (GPL v2 表記 vs GPL-3.0)
 - MAME/chdman の個別ライセンス
 - cdparanoia と MiSTer Disc Tools の公式リポジトリ
 - 各ツールの MCP 対応状況

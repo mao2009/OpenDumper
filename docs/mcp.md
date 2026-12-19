@@ -27,8 +27,8 @@ CLI と一対一ではなく、Application API のユースケースに対応さ
 | `inspect` | `drive` | 媒体・TOC・能力 |
 | `identify` | `source` | 媒体種別、確信度、根拠 |
 | `plan` | `drive`, `formats` | 実行計画、必要能力、予想される制約 |
-| `dump_start` | `drive`, `formats`, `output_dir`, `options` | `job_id` |
-| `job_status` | `job_id` | 状態、進捗、エラー、成果物 |
+| `dump_start` | `drive`, `formats`, `output_dir`, `backend` (auto 可), `options` | `job_id` |
+| `job_status` | `job_id` | `job_state`、`quality`、進捗、エラー、成果物、バックエンド |
 | `job_cancel` | `job_id` | 受付状態 |
 | `job_resume` | `job_id` | 再開状態 |
 | `verify` | `image`, `dat?` | 品質状態と根拠 |
@@ -42,6 +42,11 @@ CLI と一対一ではなく、Application API のユースケースに対応さ
 ## 4. 共通スキーマ方針
 
 - 全結果に `schema_version` を含める。
+- ジョブ状態 (`job_state`) と保存品質 (`quality`) を別フィールドにする。
+  `COMPLETED` を `VERIFIED` として返してはならない。
+- 使用したバックエンド名・バージョン・能力を結果に含める。
+- `FAILED` / `CANCELLED` はジョブ状態にのみ現れる。
+
 - 成功と失敗を `ok` で区別し、失敗は `code` / `message` / `context` を持つ。
 - `code` は `opendumper-core::ErrorCode` と同じ語彙を使う。
 - 数値の単位 (セクタ、バイト、LBA) をフィールド名またはスキーマで明示する。

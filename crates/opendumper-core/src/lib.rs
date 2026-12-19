@@ -7,8 +7,10 @@
 
 pub mod disc;
 pub mod error;
+pub mod job;
 pub mod quality;
 
 pub use disc::{MediaKind, Toc, Track, TrackKind};
 pub use error::{ErrorCode, OpenDumperError};
+pub use job::JobState;
 pub use quality::{QualityEvidence, QualityReport, QualityState};
