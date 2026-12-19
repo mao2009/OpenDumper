@@ -25,6 +25,7 @@ use opendumper_core::{ErrorCode, OpenDumperError};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const GROUP_GRACE: Duration = Duration::from_secs(2);
+const POST_STOP_READ_BUDGET: u32 = 64;
 
 /// Linux process runner.
 #[derive(Debug, Clone, Copy, Default)]
@@ -192,13 +193,22 @@ fn read_limited(
     let mut collected = Vec::new();
     let mut truncated = false;
     let mut buffer = [0_u8; 8192];
+    // After the stop flag is set, keep draining briefly so already-buffered
+    // output is not lost, but bound the work in case an escaped descendant
+    // keeps writing forever.
+    let mut post_stop_reads = 0_u32;
     loop {
-        if stop.load(Ordering::SeqCst) {
+        let stopping = stop.load(Ordering::SeqCst);
+        if stopping && post_stop_reads >= POST_STOP_READ_BUDGET {
+            truncated = true;
             break;
         }
         match reader.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => {
+                if stopping {
+                    post_stop_reads += 1;
+                }
                 if collected.len() < cap {
                     let take = (cap - collected.len()).min(read);
                     collected.extend_from_slice(&buffer[..take]);
@@ -210,7 +220,7 @@ fn read_limited(
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if stop.load(Ordering::SeqCst) {
+                if stopping {
                     break;
                 }
                 thread::sleep(Duration::from_millis(1));
