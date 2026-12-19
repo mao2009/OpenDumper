@@ -22,6 +22,9 @@ pub enum MediaKind {
     /// Mixed Mode CD (data track plus audio tracks).
     MixedMode,
     /// CD-ROM XA.
+    ///
+    /// Reserved until Mode 2 Form 1/Form 2 evidence is modelled; a TOC alone
+    /// cannot classify a disc as XA (Issue #6).
     CdRomXa,
     /// Not identified.
     Unknown,

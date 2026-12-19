@@ -1,7 +1,7 @@
 //! `OpenDumper` application layer.
 //!
 //! Interfaces (CLI, MCP, a future GUI) call the same use cases here. This crate
-//! defines ports for device access; it never performs OS-specific I/O itself.
+//! defines ports for device access; it never performs OS-specific device I/O itself; portable filesystem path inspection is allowed.
 
 #![forbid(unsafe_code)]
 

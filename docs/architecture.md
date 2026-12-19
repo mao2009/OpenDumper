@@ -35,7 +35,7 @@
 
 ```text
 opendumper-core             ドメインのみ。OS/CLI/MCP 依存なし。
-opendumper-app              Application API とポート。OS I/O なし。
+opendumper-app              Application API とポート。OS 固有のデバイス I/O なし。移植可能な std::fs によるパス検証は許容。
 opendumper-platform-linux   Linux デバイスバックエンド。app のポートを実装。
 opendumper-cli              CLI。app/core/platform を組み立てる。
 ```
@@ -114,7 +114,8 @@ CLI/MCP -> Application API (DumpUseCase)
 - `MediaSummary::from_toc(&Toc)`: 媒体種別、トラック数、データ/音声セクタ数、
   リードアウト、表現できない情報 (pregap/index/subchannel) を返す。TOC にない情報を捏造しない。
 - `plan_output(&OutputRequest) -> OutputPlan`: 出力パスの事前検証。
-  既存パスは明示的な上書き許可がない限り拒否、シンボリックリンクは常に拒否、
+  既存パスは明示的な上書き許可がない限り拒否、リーフのシンボリックリンクは常に拒否、
+  親ディレクトリのシンボリックリンクは正規化して解決、
   `..` を拒否、親ディレクトリの存在を要求する。ファイルの作成・変更は行わない。
 - `AppService::doctor` / `drives`: 既存のドライブ診断・列挙。
 

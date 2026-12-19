@@ -13,6 +13,19 @@ OpenDumper は、レトロゲームを中心とする光学ディスクの吸い
 初期範囲は CD 系媒体 (CD-ROM / CD-DA / Mixed Mode / PC Engine CD-ROM² / PlayStation CD-ROM)。
 DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象外である。
 
+### 1.1 初期正式対応対象 (PRD-012)
+
+| 区分 | 内容 |
+| --- | --- |
+| 対象媒体 | CD-ROM、CD-DA、Mixed Mode CD、関連トラック構造 |
+| 対象プラットフォーム | PC Engine CD-ROM² / Super CD-ROM² / Arcade CD-ROM²、初代 PlayStation (PS1) |
+
+初期対象外: PlayStation 2 以降、DVD、Blu-ray、GD-ROM、カートリッジ ROM、
+フロッピーディスク、その他の光学媒体・ゲーム機、GUI、Windows/macOS。
+
+対象として指定されたことは実機検証済みを意味しない。未承認の媒体・プラットフォームの
+先行実装は行わない。後続拡張は妨げない。
+
 ## 2. 状態の表記
 
 | 状態 | 意味 |
@@ -48,6 +61,7 @@ DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象�
 | PRD-009 | 配布 | Portable First, Package Friendly。ポータブル版とインストール版の両方を正式とする。 | OWNER_CONFIRMED |
 | PRD-010 | UI | Headless First, GUI Ready。GUI 採用は未決定で、初期実装に含めない。 | OWNER_CONFIRMED |
 | PRD-011 | 実装方針 | Reuse First。既存 OSS・ライブラリ・外部ツールを最大限活用し、成熟技術を再実装しない。独自吸い出しエンジンは必須目標としない。GPL/LGPL/AGPL/MPL 等も調査対象から除外しない。ライセンスは技術選定と配布条件の評価後に決める。 | OWNER_CONFIRMED |
+| PRD-012 | 初期対応範囲 | CD-ROM と、対象ゲーム保存に必要な CD-DA・Mixed Mode・関連トラック構造。対象機種は PC Engine CD-ROM² / Super CD-ROM² / Arcade CD-ROM² と初代 PlayStation (PS1)。それ以外は初期対象外。 | OWNER_CONFIRMED |
 
 ## 4. 機能要件
 
