@@ -37,6 +37,12 @@ impl ReadRequest {
                 "sector count must be at least one",
             ));
         }
+        start_lba.checked_add(i64::from(sectors)).ok_or_else(|| {
+            OpenDumperError::new(
+                opendumper_core::ErrorCode::InvalidArgument,
+                "sector range overflows",
+            )
+        })?;
         Ok(Self { start_lba, sectors })
     }
 
@@ -205,6 +211,10 @@ mod tests {
             ErrorCode::InvalidArgument
         );
         assert_eq!(ReadRequest::new(0, 1).unwrap().sectors(), 1);
+        assert_eq!(
+            ReadRequest::new(i64::MAX, 2).unwrap_err().code(),
+            ErrorCode::InvalidArgument
+        );
     }
 
     #[test]

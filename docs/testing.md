@@ -57,7 +57,7 @@ SCSI CDB とデータ応答をスクリプト化し、TOC・モードページ�
 自前生成の BIN/CUE、ISO、Mode 2 Form 1/2、Mixed Mode、pregap 付き、音声トラックを含む。
 生成スクリプトをリポジトリに置き、再現可能にする。
 
-## 3.5 Mock backend と SCSI replay (Issue #7)
+### 3.5 Mock backend と SCSI replay (Issue #7)
 
 `opendumper-app::mock` は決定論的な Mock backend を提供する。
 

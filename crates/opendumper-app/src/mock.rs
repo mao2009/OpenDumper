@@ -50,6 +50,8 @@ pub enum MockScenario {
     IncompleteArtifact,
 }
 
+const MOCK_SECTORS: u32 = 100;
+
 fn evidence(source: EvidenceSource, reference: &str) -> Evidence {
     Evidence::try_new(source, reference).expect("static mock evidence is valid")
 }
@@ -84,7 +86,7 @@ pub struct MockBackend {
     capabilities: BackendCapabilities,
     drive: DriveCapabilities,
     environment: EnvironmentCapabilities,
-    media: MediaCharacteristics,
+    media: Option<MediaCharacteristics>,
     script: VecDeque<BackendRun>,
     scenario: MockScenario,
 }
@@ -103,16 +105,16 @@ impl MockBackend {
             device_access: Capability::unknown(),
             permissions: Capability::unknown(),
         };
-        let media = MediaCharacteristics::from_toc(&fixtures::synthetic_toc(
+        let mut media = Some(MediaCharacteristics::from_toc(&fixtures::synthetic_toc(
             SyntheticDisc::PcEngineMixedMode,
-        ));
+        )));
         let script = match scenario {
             MockScenario::BackendCapabilities => {
                 capabilities.raw_sector = Capability::supported(evidence(
                     EvidenceSource::SyntheticData,
                     "mock:backend-capabilities",
                 ));
-                VecDeque::from([success_run(10)])
+                VecDeque::from([success_run(MOCK_SECTORS)])
             }
             MockScenario::DriveCapabilities => {
                 drive.read_cd = Capability::supported(evidence(
@@ -120,9 +122,9 @@ impl MockBackend {
                     "mock:drive-capabilities",
                 ));
                 drive.media_kinds = vec![MediaKind::MixedMode];
-                VecDeque::from([success_run(10)])
+                VecDeque::from([success_run(MOCK_SECTORS)])
             }
-            MockScenario::MediaInfo => VecDeque::from([success_run(10)]),
+            MockScenario::MediaInfo => VecDeque::from([success_run(MOCK_SECTORS)]),
             MockScenario::Success => {
                 capabilities.raw_sector =
                     Capability::supported(evidence(EvidenceSource::SyntheticData, "mock:success"));
@@ -211,6 +213,7 @@ impl MockBackend {
                 None,
             )]),
             MockScenario::EnvironmentMissing => {
+                media = None;
                 environment.tool = ToolAvailability::Unavailable;
                 environment.device_access = Capability::unsupported(None);
                 environment.permissions = Capability::unsupported(None);
@@ -271,12 +274,25 @@ impl Backend for MockBackend {
     }
 
     fn media(&self) -> Result<MediaCharacteristics, OpenDumperError> {
-        Ok(self.media.clone())
+        self.media.clone().ok_or_else(|| {
+            OpenDumperError::new(ErrorCode::DeviceUnavailable, "mock media unavailable")
+        })
     }
 
     fn read(&mut self, request: &ReadRequest) -> BackendRun {
-        self.script.pop_front().unwrap_or_else(|| {
-            BackendRun::new(
+        match self.script.pop_front() {
+            Some(run) if run.sectors_requested() == request.sectors() => run,
+            Some(run) => BackendRun::new(
+                RunOutcome::Failed,
+                request.sectors(),
+                run.sectors_read(),
+                ArtifactState::None,
+                Some(OpenDumperError::new(
+                    ErrorCode::InvalidArgument,
+                    "mock script does not match the requested sector count",
+                )),
+            ),
+            None => BackendRun::new(
                 RunOutcome::Failed,
                 request.sectors(),
                 0,
@@ -285,8 +301,8 @@ impl Backend for MockBackend {
                     ErrorCode::Internal,
                     "mock script exhausted",
                 )),
-            )
-        })
+            ),
+        }
     }
 }
 
@@ -353,7 +369,7 @@ mod tests {
     use crate::backend::Backend;
     use crate::backend::RunOutcome;
     use crate::capability::Support;
-    use crate::capability::assess;
+    use crate::capability::{ObservedCapability, ObservedOutcome, assess};
 
     fn request() -> ReadRequest {
         ReadRequest::new(0, 100).expect("valid request")
@@ -438,10 +454,51 @@ mod tests {
     }
 
     #[test]
+    fn mismatched_script_is_a_failure() {
+        let mut backend = MockBackend::new(MockScenario::Success);
+        let request = ReadRequest::new(0, 50).expect("valid request");
+        let run = backend.read(&request);
+        assert!(!run.succeeded());
+        assert_eq!(
+            run.error().map(OpenDumperError::code),
+            Some(ErrorCode::InvalidArgument)
+        );
+    }
+
+    #[test]
+    fn capability_and_drive_scenarios_are_retrievable() {
+        let backend = MockBackend::new(MockScenario::BackendCapabilities);
+        assert!(backend.capabilities().raw_sector.is_usable());
+        assert_eq!(
+            backend.capabilities().subchannel.support(),
+            Support::Unknown
+        );
+        let drive = MockBackend::new(MockScenario::DriveCapabilities);
+        assert!(drive.drive_capabilities().read_cd.is_usable());
+        assert_eq!(
+            drive.drive_capabilities().media_kinds,
+            vec![MediaKind::MixedMode]
+        );
+    }
+
+    #[test]
+    fn observed_capabilities_round_trip() {
+        let observed = ObservedCapability {
+            capability: "raw_sector".to_string(),
+            outcome: ObservedOutcome::Succeeded,
+            evidence: evidence(EvidenceSource::SyntheticData, "mock:observed"),
+        };
+        let run = success_run(MOCK_SECTORS).with_observed(vec![observed]);
+        assert_eq!(run.observed().len(), 1);
+        assert_eq!(run.observed()[0].outcome, ObservedOutcome::Succeeded);
+    }
+
+    #[test]
     fn missing_environment_is_reported() {
         let backend = MockBackend::new(MockScenario::EnvironmentMissing);
         assert_eq!(backend.environment().tool, ToolAvailability::Unavailable);
         assert!(!backend.environment().device_access.is_usable());
+        assert!(backend.media().is_err());
         assert!(!run(MockScenario::EnvironmentMissing).succeeded());
     }
 
