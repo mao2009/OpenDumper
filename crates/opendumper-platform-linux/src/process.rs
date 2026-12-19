@@ -54,6 +54,11 @@ impl ProcessRunner for LinuxProcessRunner {
             command.env(key, value);
         }
 
+        let deadline = Instant::now()
+            .checked_add(limits.timeout())
+            .ok_or_else(|| {
+                OpenDumperError::new(ErrorCode::InvalidArgument, "timeout is too large")
+            })?;
         if cancel.is_cancelled() {
             return Ok(ProcessOutput::new(
                 ExitStatusInfo {
@@ -113,7 +118,6 @@ impl ProcessRunner for LinuxProcessRunner {
         let stdout_reader = thread::spawn(move || read_limited(stdout, cap, &stdout_stop));
         let stderr_reader = thread::spawn(move || read_limited(stderr, cap, &stderr_stop));
 
-        let deadline = Instant::now() + limits.timeout();
         let mut timed_out = false;
         let mut cancelled = false;
         let status_result = loop {

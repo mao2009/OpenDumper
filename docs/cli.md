@@ -21,7 +21,7 @@
 | `inspect --drive PATH` | ドライブと媒体情報 | スタブ |
 | `identify --source SRC` | 媒体識別 | スタブ |
 | `plan --drive PATH` | 書き込みなしの計画表示 | スタブ |
-| `dump --drive PATH --format FMT [--output PATH]` | 吸い出し | スタブ |
+| `dump --drive PATH --format bin-toc --output DIR` | cdrdao による吸い出し | MVP 実装 (実媒体未検証) |
 | `status JOB_ID` | ジョブ状態 | スタブ |
 | `cancel JOB_ID` | キャンセル | スタブ |
 | `resume JOB_ID` | 再開 | スタブ |
@@ -132,12 +132,33 @@ JSON 文書と終了コード 2 を返す。`--help` / `--version` は通常の�
 opendumper doctor
 opendumper --json drives
 opendumper inspect --drive /dev/sr0
-opendumper dump --drive /dev/sr0 --format bin-cue --output ./out/game
-opendumper dump --backend auto --format chd --output ./out/game
+opendumper dump --drive /dev/sr0 --format bin-toc --output ./out/game
+opendumper dump --drive /dev/sr0 --format bin-toc --output ./out/game --subchannel --read-speed 8
+opendumper --json dump --drive /dev/sr0 --format bin-toc --output ./out/game
 opendumper verify game.cue
 opendumper convert game.cue --format chd --output game.chd
 opendumper mcp serve
 ```
+
+## 8.1 dump (MVP)
+
+`dump --format bin-toc` は cdrdao を呼び出す。
+
+| オプション | 意味 |
+| --- | --- |
+| `--drive PATH` | ドライブ (既定 `/dev/sr0`) |
+| `--output DIR` | 出力ディレクトリ。既存なら拒否 |
+| `--allow-root PATH` | 出力を許可する信頼済みルート。省略時はカレントディレクトリ |
+| `--subchannel` | R-W サブチャンネル読み取りを要求 |
+| `--read-speed N` | 読み取り速度 |
+| `--timeout-seconds N` | バックエンドのタイムアウト (既定 1800、範囲 1〜86400) |
+| `--cdrdao PATH` | cdrdao 実行ファイル。省略時は PATH から検出。信頼できる運用者入力であり、MCP クライアント等の値を渡してはならない |
+
+- 出力は cdrdao の TOC + BIN。CUE はまだ生成しない (`bin-cue` は `NOT_IMPLEMENTED`)。
+- cdrdao の終了コード 0 だけでは成功にしない。TOC のトラックと DATAFILE 参照を検証し、
+  上書きなしで確定する。
+- 品質は `READ_COMPLETE` であり `VERIFIED` ではない。C2・オフセット・Redump 照合は未実施。
+- 実媒体での検証は Issue #4 の Owner 指定待ち。
 
 ## 9. 未決事項
 

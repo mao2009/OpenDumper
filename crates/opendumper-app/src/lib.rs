@@ -9,6 +9,7 @@ pub mod api;
 pub mod backend;
 pub mod capability;
 pub mod doctor;
+pub mod dump;
 pub mod mock;
 pub mod ports;
 pub mod process;
@@ -25,10 +26,11 @@ pub use capability::{
     ObservedOutcome, Support, ToolAvailability, assess,
 };
 pub use doctor::{Check, CheckStatus, DoctorReport};
+pub use dump::{DiscDumper, DumpOptions, DumpProgress, DumpRequest, DumpResult};
 pub use mock::{MockBackend, MockScenario};
 pub use ports::{DriveEnumerator, DriveInfo};
 pub use process::{
     CancelToken, CheckedProcessError, CommandSpec, ExecutablePolicy, ExitStatusInfo,
-    OutputValidator, ProcessLimits, ProcessOutput, ProcessRunner, run_checked,
+    OutputValidator, ProcessLimits, ProcessOutput, ProcessRunner, ResolvedExecutable, run_checked,
 };
 pub use service::AppService;
