@@ -32,6 +32,7 @@ const POST_STOP_READ_BUDGET: u32 = 64;
 pub struct LinuxProcessRunner;
 
 impl ProcessRunner for LinuxProcessRunner {
+    #[allow(clippy::too_many_lines)] // One linear sequence: spawn, drain, wait, kill, join.
     fn run(
         &self,
         spec: &CommandSpec,
@@ -79,16 +80,32 @@ impl ProcessRunner for LinuxProcessRunner {
             OpenDumperError::new(ErrorCode::Internal, "child pid does not fit in i32")
         })?;
 
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| OpenDumperError::new(ErrorCode::Internal, "stdout pipe missing"))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| OpenDumperError::new(ErrorCode::Internal, "stderr pipe missing"))?;
-        set_nonblocking(&stdout)?;
-        set_nonblocking(&stderr)?;
+        let Some(stdout) = child.stdout.take() else {
+            terminate_group(pgid, &mut child);
+            let _ = child.wait();
+            return Err(OpenDumperError::new(
+                ErrorCode::Internal,
+                "stdout pipe missing",
+            ));
+        };
+        let Some(stderr) = child.stderr.take() else {
+            terminate_group(pgid, &mut child);
+            let _ = child.wait();
+            return Err(OpenDumperError::new(
+                ErrorCode::Internal,
+                "stderr pipe missing",
+            ));
+        };
+        if let Err(error) = set_nonblocking(&stdout) {
+            terminate_group(pgid, &mut child);
+            let _ = child.wait();
+            return Err(error);
+        }
+        if let Err(error) = set_nonblocking(&stderr) {
+            terminate_group(pgid, &mut child);
+            let _ = child.wait();
+            return Err(error);
+        }
         let cap = limits.max_output_bytes();
         let stop = Arc::new(AtomicBool::new(false));
         let stdout_stop = Arc::clone(&stop);
@@ -99,21 +116,36 @@ impl ProcessRunner for LinuxProcessRunner {
         let deadline = Instant::now() + limits.timeout();
         let mut timed_out = false;
         let mut cancelled = false;
-        let status = loop {
-            if let Some(status) = child.try_wait().map_err(OpenDumperError::from)? {
-                break status;
+        let status_result = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => {}
+                Err(error) => {
+                    terminate_group(pgid, &mut child);
+                    let _ = child.wait();
+                    break Err(OpenDumperError::from(error));
+                }
             }
             if cancel.is_cancelled() {
                 cancelled = true;
                 terminate_group(pgid, &mut child);
-                break child.wait().map_err(OpenDumperError::from)?;
+                break child.wait().map_err(OpenDumperError::from);
             }
             if Instant::now() >= deadline {
                 timed_out = true;
                 terminate_group(pgid, &mut child);
-                break child.wait().map_err(OpenDumperError::from)?;
+                break child.wait().map_err(OpenDumperError::from);
             }
             thread::sleep(POLL_INTERVAL);
+        };
+        let status = match status_result {
+            Ok(status) => status,
+            Err(error) => {
+                stop.store(true, Ordering::SeqCst);
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(error);
+            }
         };
 
         // Even after a normal exit, descendants must not survive. Kill the

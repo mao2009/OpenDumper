@@ -100,6 +100,7 @@ impl WorkDirectory {
         if !fs::symlink_metadata(source)?.file_type().is_file() {
             return Err(invalid("source artifact is not a regular file"));
         }
+        let source = self.verified_source(source)?;
         let parent = revalidate_parent(plan)?;
         let destination = plan.path();
         if fs::symlink_metadata(destination).is_ok() {
@@ -108,12 +109,14 @@ impl WorkDirectory {
 
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let temp = parent.join(format!(".opd-{}-{id}.part", std::process::id()));
+        let mut input = File::open(source)?;
+        // If this fails (for example a name collision), the existing file is
+        // not ours and must not be removed.
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
         let result = (|| {
-            let mut input = File::open(source)?;
-            let mut output = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
             io::copy(&mut input, &mut output)?;
             output.sync_all()?;
             fs::hard_link(&temp, destination)?;
@@ -143,9 +146,10 @@ impl WorkDirectory {
             return Err(invalid("output plan is not a directory"));
         }
         let source = source.as_ref();
-        if !source.is_dir() {
+        if !fs::symlink_metadata(source)?.file_type().is_dir() {
             return Err(invalid("source artifact is not a directory"));
         }
+        let source = self.verified_source(source)?;
         revalidate_parent(plan)?;
         let destination = plan.path();
         fs::create_dir(destination).map_err(|error| {
@@ -155,11 +159,22 @@ impl WorkDirectory {
                 OpenDumperError::from(error)
             }
         })?;
-        if let Err(error) = copy_tree(source, destination) {
+        if let Err(error) = copy_tree(&source, destination) {
             let _ = fs::remove_dir_all(destination);
             return Err(error);
         }
         Ok(destination.to_path_buf())
+    }
+}
+
+impl WorkDirectory {
+    fn verified_source(&self, source: &Path) -> Result<PathBuf, OpenDumperError> {
+        let root = fs::canonicalize(&self.path)?;
+        let source = fs::canonicalize(source)?;
+        if !source.starts_with(&root) {
+            return Err(invalid("source artifact is outside the work directory"));
+        }
+        Ok(source)
     }
 }
 
@@ -332,6 +347,33 @@ mod tests {
         let destination = scratch.path().join("final.bin");
         let plan = plan(&destination, OutputKind::File);
         assert!(work.commit_file(&link, &plan).is_err());
+        assert!(!destination.exists());
+    }
+
+    #[test]
+    fn refuses_source_outside_the_work_directory() {
+        let scratch = Scratch::new("outside-source");
+        let work = WorkDirectory::create_in(scratch.path()).expect("work");
+        let outside = scratch.path().join("outside.bin");
+        fs::write(&outside, b"payload").expect("outside");
+        let destination = scratch.path().join("final.bin");
+        let plan = plan(&destination, OutputKind::File);
+        assert!(work.commit_file(&outside, &plan).is_err());
+        assert!(!destination.exists());
+    }
+
+    #[test]
+    fn refuses_symlinked_directory_root() {
+        let scratch = Scratch::new("dir-root-symlink");
+        let work = WorkDirectory::create_in(scratch.path()).expect("work");
+        let real = work.path().join("real");
+        fs::create_dir(&real).expect("real");
+        fs::write(real.join("disc.bin"), b"payload").expect("file");
+        let link = work.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let destination = scratch.path().join("final");
+        let plan = plan(&destination, OutputKind::Directory);
+        assert!(work.commit_directory(&link, &plan).is_err());
         assert!(!destination.exists());
     }
 
