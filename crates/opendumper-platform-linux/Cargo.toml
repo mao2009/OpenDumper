@@ -1,0 +1,16 @@
+[package]
+name = "opendumper-platform-linux"
+description = "Linux device backend for OpenDumper."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+opendumper-core = { workspace = true }
+opendumper-app = { workspace = true }
+
+[lints]
+workspace = true

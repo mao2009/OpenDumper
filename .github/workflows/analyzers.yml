@@ -1,0 +1,87 @@
+name: Analyzers (advisory)
+
+# Advisory in Phase 0: not yet a required status check. Promotion is an Owner
+# decision. Failures stay visible; no `|| true` or continue-on-error.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: "Base commit for the documentation/quality diff gates (empty: no diff verification)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: analyzers-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  analyzers:
+    name: Analyzers (advisory)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: analyzers-cargo-${{ runner.os }}-${{ hashFiles('tools/analyzers/analyzers.lock') }}
+          restore-keys: |
+            analyzers-cargo-${{ runner.os }}-
+      - name: Cache pinned analyzer checkouts and builds
+        uses: actions/cache@v4
+        with:
+          path: target/analyzer-tools
+          key: analyzers-tools-${{ runner.os }}-${{ hashFiles('tools/analyzers/analyzers.lock') }}
+          restore-keys: |
+            analyzers-tools-${{ runner.os }}-
+      - name: Fetch and build pinned analyzers
+        run: tools/analyzers/setup.sh
+      - name: Show pinned versions
+        if: always()
+        run: tools/analyzers/run.sh --versions
+      - name: Run analyzers
+        if: always()
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          DISPATCH_BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request)      base="$PR_BASE_SHA" ;;
+            push)              base="$PUSH_BEFORE_SHA" ;;
+            workflow_dispatch) base="$DISPATCH_BASE_SHA" ;;
+            *)                 base="" ;;
+          esac
+          args=(--all --format json)
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            echo "::warning::no base revision for event '$EVENT_NAME'; diff gates will not run"
+            args+=(--base-unavailable "$EVENT_NAME:no-base")
+          else
+            args+=(--base "$base")
+          fi
+          tools/analyzers/run.sh "${args[@]}"
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analyzer-reports
+          path: target/analyzer-reports
+          if-no-files-found: warn

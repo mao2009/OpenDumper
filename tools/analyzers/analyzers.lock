@@ -1,0 +1,11 @@
+# OpenDumper development analyzer pins. This is the Single Source of Truth for
+# which analyzer revision is fetched and built. Do not edit SHAs casually: use
+# the update procedure in docs/analyzers.md (fetch the intended main, verify CI,
+# update every field here, then run setup.sh and the full verification).
+#
+# Format: name<TAB>repository_url<TAB>commit_sha<TAB>binary<TAB>cargo_package<TAB>status<TAB>required<TAB>license
+# status: supported | unsupported   required: yes | no
+architecture-analyzer-rs	https://github.com/mao2009/architecture-analyzer-rs	1c87a5bdec8d645c907eab63ad36a72be1028b6c	cargo-architecture	cargo-architecture	supported	yes	MIT
+documentation-analyzer-rs	https://github.com/mao2009/documentation-analyzer-rs	bb6852b96e0a9584152c60ebc64f25c06f484b8b	documentation-analyzer	documentation-analyzer-cli	supported	yes	MIT
+knowledge-base-rs	https://github.com/mao2009/knowledge-base-rs	a0188e05aa7c4535164df2c8f8d42519a81b5f65	knowledge-base	knowledge-base	supported	yes	MIT
+quality-scope-analyzer-rs	https://github.com/mao2009/quality-scope-analyzer-rs	db03067d4189d0e4e9002b0c8f13e9f65e4a5683	quality-scope	quality-scope-cli	supported	yes	MIT

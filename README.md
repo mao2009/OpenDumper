@@ -1,0 +1,70 @@
+# OpenDumper
+
+**Phase 0: design and development foundation. There is no dumping engine yet.**
+
+OpenDumper is an open-source, AI-ready optical disc preservation tool focused on
+retro-game media: dumping, verification, format conversion and archival.
+
+Its central goal is to make accurate preservation practical on ordinary
+internal and USB optical drives, instead of requiring a rare drive model. It
+does not replace existing tools; it aims to reuse and interoperate with their
+technology where that is sound.
+
+- **Linux first**, with OS-specific code isolated for future Windows/macOS
+  backends.
+- **CLI and MCP** are both first-class interfaces over one Application API.
+- **CD first**: CD-ROM, CD-DA, Mixed Mode, PC Engine CD-ROM² and PlayStation
+  CD-ROM are the initial media targets.
+- **Drive compatibility first**: drive capabilities are detected and the read
+  strategy adapts; unsupported capabilities and quality loss are reported, never
+  hidden.
+- **Preservation first**: missing or unreadable data is never filled in by
+  guesswork, and a successful read is not the same thing as verified data.
+
+See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
+[`docs/architecture.md`](docs/architecture.md) for the design and
+[`docs/roadmap.md`](docs/roadmap.md) for the phased plan.
+
+## Status
+
+| Area | State |
+| --- | --- |
+| Rust workspace and Application API skeleton | implemented |
+| CLI `doctor` / `drives` | implemented |
+| CLI dump/verify/convert/MCP operations | `NOT_IMPLEMENTED` stubs |
+| Dumping engine | not started |
+| MCP server | not started |
+| GUI | not decided, not started |
+
+## Build
+
+Requires Rust 1.88 or newer (MSRV proposal) and Linux for the platform backend.
+
+```sh
+cargo build --workspace
+cargo test --workspace
+cargo run -- doctor
+cargo run -- drives
+```
+
+The CLI supports `--json` for machine-readable output. Image-format selection
+(`dump --format bin-cue|chd`) is separate from output encoding.
+
+## Documentation
+
+- [Requirements](docs/requirements.md)
+- [Architecture](docs/architecture.md)
+- [CLI design](docs/cli.md) / [MCP design](docs/mcp.md)
+- [Technical research](docs/research/technical.md)
+- [Competitor research](docs/research/competitors.md)
+- [Dependency evaluation](docs/dependencies.md)
+- [Testing strategy](docs/testing.md)
+- [Quality gates](docs/quality-gates.md)
+- [Distribution](docs/distribution.md)
+- [Open questions and Owner decisions](docs/open-questions.md)
+- [Analyzer integration](docs/analyzers.md)
+
+## License
+
+MIT. See [`LICENSE`](LICENSE). Third-party tools keep their own licenses; see
+[`docs/dependencies.md`](docs/dependencies.md).

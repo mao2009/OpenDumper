@@ -1,0 +1,119 @@
+# CLI 設計
+
+- 状態: Phase 0 提案。実装済みの範囲のみ「実装済み」と記す。
+- 正本: コマンド名・オプションは Owner 裁定前であり、確定仕様ではない。
+
+## 1. 原則
+
+1. CLI は GUI/AI なしで全基本機能を提供する (PRD-004)。
+2. CLI と MCP は同じ Application API を呼ぶ (FR-001)。
+3. 人間向け出力と機械可読出力 (`--json`) を提供する。
+4. 画像形式の選択 (`--format`) と出力エンコード (`--json`) を混同しない。
+5. 破壊的操作は明示的な確認・上書き許可を要求する。
+6. 未実装の操作は成功を装わず `NOT_IMPLEMENTED` (exit 3) を返す。
+
+## 2. コマンド一覧
+
+| コマンド | 目的 | Phase 0 状態 |
+| --- | --- | --- |
+| `doctor` | 環境・ドライブ・未実装機能の診断 | 実装済み |
+| `drives` | 光学ドライブ列挙 | 実装済み (Linux) |
+| `inspect --drive PATH` | ドライブと媒体情報 | スタブ |
+| `identify --source SRC` | 媒体識別 | スタブ |
+| `plan --drive PATH` | 書き込みなしの計画表示 | スタブ |
+| `dump --drive PATH --format FMT [--output PATH]` | 吸い出し | スタブ |
+| `status JOB_ID` | ジョブ状態 | スタブ |
+| `cancel JOB_ID` | キャンセル | スタブ |
+| `resume JOB_ID` | 再開 | スタブ |
+| `verify IMAGE` | イメージ検証 | スタブ |
+| `compare LEFT RIGHT` | 比較 | スタブ |
+| `convert IMAGE --format FMT [--output PATH]` | 形式変換 | スタブ |
+| `report JOB_ID` | レポート表示 | スタブ |
+| `mcp serve` | MCP stdio サーバー | スタブ (Phase 1) |
+
+## 3. グローバルオプション
+
+| オプション | 意味 |
+| --- | --- |
+| `--json` | 機械可読 JSON を stdout に出す。 |
+| `--help`, `--version` | 標準のヘルプ・バージョン。 |
+
+`--format` は画像形式 (`bin-cue`, `chd`) の選択に使う。出力エンコードは `--json` で選ぶ。
+この区別は MCP のスキーマでも維持する。
+
+## 4. 終了コード
+
+| コード | 意味 |
+| --- | --- |
+| 0 | 成功 |
+| 1 | 内部エラー |
+| 2 | 引数・設定エラー |
+| 3 | 未対応・未実装 |
+| 4 | デバイス・権限・I/O エラー |
+
+終了コードは `ErrorCode` から決定的に導出される
+(`crates/opendumper-cli/src/commands.rs`)。将来の変更は CLI 契約の変更として扱う。
+
+## 5. JSON 出力 (提案)
+
+成功:
+
+```json
+{
+  "schema_version": 1,
+  "ok": true,
+  "data": {}
+}
+```
+
+失敗:
+
+```json
+{
+  "schema_version": 1,
+  "ok": false,
+  "error": {
+    "code": "NOT_IMPLEMENTED",
+    "message": "dump --format chd is not implemented in this build",
+    "context": null
+  }
+}
+```
+
+- `schema_version` は出力契約の版。
+- `data` はコマンドごとの型付き結果。
+- エラーはスタックトレースではなく安定したコードとメッセージを返す。
+- ログ・進捗は JSON 出力に混ぜない (MCP では stdout を汚さない)。
+
+## 6. 人間向け出力
+
+- `doctor`: チェックごとに `PASS/WARN/FAIL/SKIP` と理由。
+- `drives`: デバイスパス、ベンダー、モデル、ファームウェア。
+- 値が取得できない場合は `unknown` と表示し、推測値を出さない。
+
+## 7. パスと上書き
+
+- 出力先が既存の場合は拒否し、明示的な `--overwrite` (将来) を要求する。
+- シンボリックリンクを辿る操作は明示的に扱う。
+- 保存先はユーザーが指定したディレクトリに限定し、MCP では許可リストを設ける。
+- ジョブ ID をそのままパスに連結しない。
+
+## 8. 例
+
+```sh
+opendumper doctor
+opendumper --json drives
+opendumper inspect --drive /dev/sr0
+opendumper dump --drive /dev/sr0 --format bin-cue --output ./out/game
+opendumper verify game.cue
+opendumper convert game.cue --format chd --output game.chd
+opendumper mcp serve
+```
+
+## 9. 未決事項
+
+- コマンド名・引数の最終確定 (Owner)
+- `--output` のファイル/ディレクトリ規則
+- 複数形式同時出力の構文
+- 進捗表示と TTY 検出
+- 設定ファイルの形式と場所

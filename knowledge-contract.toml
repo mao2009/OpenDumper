@@ -1,0 +1,45 @@
+# knowledge-contract.toml is the Single Source of Truth for OpenDumper knowledge validation.
+# Schema: knowledge-base-rs schema_version 1.
+schema_version = 1
+
+[project]
+name = "OpenDumper"
+
+# Only kinds that are actually used are declared.
+[kinds.purpose]
+description = "System purpose"
+required_fields = ["summary"]
+explain_fields = ["rationale"]
+
+[kinds.rule]
+description = "Enforced principle"
+required_fields = ["summary"]
+explain_fields = ["rationale"]
+
+[kinds.decision]
+description = "Design decision and its reason"
+required_fields = ["summary", "rationale"]
+
+[kinds.constraint]
+description = "Constraint or non-goal"
+required_fields = ["summary"]
+
+[kinds.term]
+description = "Glossary term"
+required_fields = ["term", "summary"]
+
+[kinds.uncertain]
+description = "Undetermined matter"
+required_fields = ["summary"]
+explain_fields = ["open_questions"]
+
+[kinds.impl]
+description = "Implementation pointer"
+required_fields = ["summary"]
+
+[kinds.fact]
+description = "Verified environment or research fact with its evidence status"
+required_fields = ["summary", "evidence_status"]
+
+[validation]
+deny_warnings = false
