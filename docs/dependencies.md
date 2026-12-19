@@ -12,7 +12,7 @@
 | `serde` | 1.0.230 | MIT OR Apache-2.0 | 1.71 | 構造化出力 | JSON 入出力の基盤。 |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | 1.71 | JSON 出力 | CLI/MCP の機械可読出力。 |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | 1.77 | 構造化エラー | `std::error::Error` 実装の定型を削減。 |
-| `nix` | 0.32.0 | MIT | 1.69 | Linux プロセスグループ制御 | `killpg` を safe API で使うため。`unsafe` を自前で書かない。`signal` / `process` feature のみ。 |
+| `nix` | 0.32.0 | MIT | 1.69 | Linux プロセスグループ制御 | `killpg` を safe API で使うため。`unsafe` を自前で書かない。`signal` / `process` / `fs` feature のみ。 |
 
 いずれも MIT と両立し、静的リンク可能。実行時依存はすべて Rust バイナリに静的リンクされる。
 推移的依存は Cargo.lock と `cargo deny` で監査する。

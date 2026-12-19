@@ -12,7 +12,7 @@ publish = false
 [dependencies]
 opendumper-core = { workspace = true }
 opendumper-app = { workspace = true }
-nix = { version = "0.32.0", features = ["signal", "process"] }
+nix = { version = "0.32.0", features = ["signal", "process", "fs"] }
 
 [lints]
 workspace = true

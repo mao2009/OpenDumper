@@ -37,7 +37,7 @@ impl ExecutablePolicy {
     ///
     /// Returns [`ErrorCode::InvalidArgument`] for a relative path, a missing
     /// file, a non-executable file, or a path outside the allowlist.
-    pub fn resolve(&self, requested: &Path) -> Result<PathBuf, OpenDumperError> {
+    pub fn resolve(&self, requested: &Path) -> Result<ResolvedExecutable, OpenDumperError> {
         if !requested.is_absolute() {
             return Err(invalid("executable path must be absolute"));
         }
@@ -64,17 +64,33 @@ impl ExecutablePolicy {
         }
         for allowed in &self.allowed {
             if std::fs::canonicalize(allowed).is_ok_and(|allowed| allowed == canonical) {
-                return Ok(canonical);
+                return Ok(ResolvedExecutable(canonical));
             }
         }
         Err(invalid("executable is not in the allowlist"))
     }
 }
 
+/// An executable that passed [`ExecutablePolicy`].
+///
+/// The field is private and there is no public constructor: only the policy
+/// can produce one, so the allowlist cannot be bypassed by building a
+/// [`CommandSpec`] from an arbitrary path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedExecutable(PathBuf);
+
+impl ResolvedExecutable {
+    /// Canonical executable path.
+    #[must_use]
+    pub fn as_path(&self) -> &Path {
+        &self.0
+    }
+}
+
 /// A command to execute directly, never through a shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandSpec {
-    program: PathBuf,
+    program: ResolvedExecutable,
     args: Vec<OsString>,
     cwd: Option<PathBuf>,
     env: BTreeMap<OsString, OsString>,
@@ -83,9 +99,9 @@ pub struct CommandSpec {
 impl CommandSpec {
     /// Create a command for an already-resolved executable.
     #[must_use]
-    pub fn new(program: impl Into<PathBuf>) -> Self {
+    pub fn new(program: ResolvedExecutable) -> Self {
         Self {
-            program: program.into(),
+            program,
             args: Vec::new(),
             cwd: None,
             env: BTreeMap::new(),
@@ -127,7 +143,7 @@ impl CommandSpec {
     /// Executable.
     #[must_use]
     pub fn program(&self) -> &Path {
-        &self.program
+        self.program.as_path()
     }
 
     /// Arguments.
@@ -438,6 +454,11 @@ pub fn run_checked(
             ErrorCode::Io,
             "external process output exceeded the limit",
         ))
+    } else if !output.group_terminated() {
+        Some(OpenDumperError::new(
+            ErrorCode::Io,
+            "external process group could not be terminated",
+        ))
     } else if !output.status().success {
         Some(OpenDumperError::new(
             ErrorCode::Io,
@@ -473,6 +494,12 @@ fn invalid(message: &str) -> OpenDumperError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn resolved(path: &str) -> ResolvedExecutable {
+        ExecutablePolicy::new([PathBuf::from(path)])
+            .resolve(Path::new(path))
+            .expect("test executable")
+    }
 
     struct FakeRunner(Result<ProcessOutput, ErrorCode>);
 
@@ -511,6 +538,7 @@ mod tests {
             false,
             false,
         )
+        .with_group_terminated(true)
     }
 
     #[test]
@@ -528,6 +556,15 @@ mod tests {
     }
 
     #[test]
+    fn rejects_missing_executable() {
+        let policy = ExecutablePolicy::new([PathBuf::from("/bin/echo")]);
+        let error = policy
+            .resolve(Path::new("/nonexistent/opd-tool"))
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+    }
+
+    #[test]
     fn accepts_allowed_executable() {
         let policy = ExecutablePolicy::new([PathBuf::from("/bin/echo")]);
         assert!(policy.resolve(Path::new("/bin/echo")).is_ok());
@@ -541,7 +578,7 @@ mod tests {
 
     #[test]
     fn command_spec_preserves_arguments_verbatim() {
-        let spec = CommandSpec::new("/bin/echo")
+        let spec = CommandSpec::new(resolved("/bin/echo"))
             .arg("a b")
             .arg("; rm -rf /")
             .env("LC_ALL", "C");
@@ -573,7 +610,7 @@ mod tests {
             false,
             false,
         )));
-        let spec = CommandSpec::new("/bin/false");
+        let spec = CommandSpec::new(resolved("/bin/false"));
         let result = run_checked(
             &runner,
             &spec,
@@ -587,7 +624,7 @@ mod tests {
     #[test]
     fn checked_run_rejects_validation_failure_even_on_exit_zero() {
         let runner = FakeRunner(Ok(success_output()));
-        let spec = CommandSpec::new("/bin/echo");
+        let spec = CommandSpec::new(resolved("/bin/echo"));
         let result = run_checked(
             &runner,
             &spec,
@@ -601,7 +638,7 @@ mod tests {
     #[test]
     fn checked_run_accepts_success_and_valid_artifact() {
         let runner = FakeRunner(Ok(success_output()));
-        let spec = CommandSpec::new("/bin/echo");
+        let spec = CommandSpec::new(resolved("/bin/echo"));
         let output = run_checked(
             &runner,
             &spec,
@@ -628,7 +665,7 @@ mod tests {
             false,
             false,
         )));
-        let spec = CommandSpec::new("/bin/sleep");
+        let spec = CommandSpec::new(resolved("/bin/sleep"));
         let result = run_checked(
             &runner,
             &spec,

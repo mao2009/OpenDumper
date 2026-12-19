@@ -174,14 +174,17 @@ SCSI replay は具体的な必要性が確認されるまで実装しない (`do
 
 実装 (Issue #8):
 
-- `opendumper-app::process`: `ExecutablePolicy` (許可リスト・絶対パス・正規化比較)、
+- `opendumper-app::process`: `ExecutablePolicy` (許可リスト・絶対パス・正規化比較) が返す
+  `ResolvedExecutable` だけが `CommandSpec` を構築できる、
   `CommandSpec` (シェルなしの引数配列)、`CancelToken`、`ProcessLimits`、
   `ProcessOutput`、`ProcessRunner`、`OutputValidator`、`run_checked`。
   `run_checked` は終了コード 0 だけでは成功とせず、タイムアウト・キャンセル・
   出力上限・検証フックの失敗を拒否する。失敗時も `CheckedProcessError` が出力を保持する。
 - `opendumper-platform-linux::process`: `LinuxProcessRunner`。プロセスグループを分離し、
-  stdout/stderr を並行して読み取り、タイムアウト/キャンセル時にグループへ SIGKILL。
+  stdout/stderr を非ブロッキングで並行読み取りし、タイムアウト/キャンセル時にグループへ SIGKILL。
   終了後もグループが消滅するまで確認する (`group_terminated`)。
+  `setsid` 等で別セッションへ逃げた子孫がパイプを保持しても、停止フラグで読み取りスレッドを
+  有限時間で終了させる。逃げた子孫自体の追跡は残存リスクとする。
 - `opendumper-platform-linux::artifact`: 排他的な作業ディレクトリと成果物の確定。
   既存成果物を上書きしない。ファイルは一時ファイル + hard link で原子的に確定する。
   ディレクトリは排他的作成後にコピーし、失敗時は今回作成した分のみ削除する。

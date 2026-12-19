@@ -6,12 +6,16 @@
 //! group and wait until it is gone.
 
 use std::io::Read;
+use std::os::fd::AsFd;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nix::errno::Errno;
+use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use opendumper_app::{
@@ -48,6 +52,21 @@ impl ProcessRunner for LinuxProcessRunner {
             command.env(key, value);
         }
 
+        if cancel.is_cancelled() {
+            return Ok(ProcessOutput::new(
+                ExitStatusInfo {
+                    code: None,
+                    signal: None,
+                    success: false,
+                },
+                Vec::new(),
+                Vec::new(),
+                false,
+                true,
+                false,
+            )
+            .with_group_terminated(true));
+        }
         let mut child = command.spawn().map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 OpenDumperError::new(ErrorCode::InvalidArgument, "executable does not exist")
@@ -67,9 +86,14 @@ impl ProcessRunner for LinuxProcessRunner {
             .stderr
             .take()
             .ok_or_else(|| OpenDumperError::new(ErrorCode::Internal, "stderr pipe missing"))?;
+        set_nonblocking(&stdout)?;
+        set_nonblocking(&stderr)?;
         let cap = limits.max_output_bytes();
-        let stdout_reader = thread::spawn(move || read_limited(stdout, cap));
-        let stderr_reader = thread::spawn(move || read_limited(stderr, cap));
+        let stop = Arc::new(AtomicBool::new(false));
+        let stdout_stop = Arc::clone(&stop);
+        let stderr_stop = Arc::clone(&stop);
+        let stdout_reader = thread::spawn(move || read_limited(stdout, cap, &stdout_stop));
+        let stderr_reader = thread::spawn(move || read_limited(stderr, cap, &stderr_stop));
 
         let deadline = Instant::now() + limits.timeout();
         let mut timed_out = false;
@@ -94,6 +118,9 @@ impl ProcessRunner for LinuxProcessRunner {
         // Even after a normal exit, descendants must not survive. Kill the
         // group and wait until the kernel reports it gone.
         let group_terminated = reap_group(pgid);
+        // Let readers exit even if a session-escaping descendant still holds a
+        // pipe open. Non-blocking reads make this bounded.
+        stop.store(true, Ordering::SeqCst);
 
         let (stdout, stdout_truncated) = stdout_reader
             .join()
@@ -122,6 +149,11 @@ fn terminate_group(pgid: i32, child: &mut Child) {
     let _ = child.kill();
 }
 
+/// Poll until the process group is gone.
+///
+/// Residual risk: after the leader is reaped, the kernel may in principle
+/// reuse its pid/pgid before this probe. The window is tiny but not zero;
+/// closing it fully needs `waitid(WNOWAIT)` and is tracked for Issue #9.
 fn reap_group(pgid: i32) -> bool {
     let deadline = Instant::now() + GROUP_GRACE;
     loop {
@@ -138,23 +170,49 @@ fn reap_group(pgid: i32) -> bool {
     }
 }
 
-fn read_limited(mut reader: impl Read, cap: usize) -> std::io::Result<(Vec<u8>, bool)> {
+fn set_nonblocking(fd: impl AsFd) -> Result<(), OpenDumperError> {
+    let flags = fcntl(&fd, FcntlArg::F_GETFL).map_err(|error| {
+        OpenDumperError::new(ErrorCode::Io, format!("cannot read pipe flags: {error}"))
+    })?;
+    let flags = OFlag::from_bits_truncate(flags) | OFlag::O_NONBLOCK;
+    fcntl(&fd, FcntlArg::F_SETFL(flags)).map_err(|error| {
+        OpenDumperError::new(
+            ErrorCode::Io,
+            format!("cannot set non-blocking pipe: {error}"),
+        )
+    })?;
+    Ok(())
+}
+
+fn read_limited(
+    mut reader: impl Read,
+    cap: usize,
+    stop: &AtomicBool,
+) -> std::io::Result<(Vec<u8>, bool)> {
     let mut collected = Vec::new();
     let mut truncated = false;
     let mut buffer = [0_u8; 8192];
     loop {
-        let read = reader.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        if collected.len() < cap {
-            let take = (cap - collected.len()).min(read);
-            collected.extend_from_slice(&buffer[..take]);
-            if take < read {
-                truncated = true;
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                if collected.len() < cap {
+                    let take = (cap - collected.len()).min(read);
+                    collected.extend_from_slice(&buffer[..take]);
+                    if take < read {
+                        truncated = true;
+                    }
+                } else {
+                    truncated = true;
+                }
             }
-        } else {
-            truncated = true;
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+            Err(error) => return Err(error),
         }
     }
     Ok((collected, truncated))
@@ -171,7 +229,18 @@ fn exit_info(status: ExitStatus) -> ExitStatusInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opendumper_app::ExecutablePolicy;
     use std::path::PathBuf;
+
+    fn spec(program: impl AsRef<std::path::Path>) -> CommandSpec {
+        let program = program.as_ref();
+        let policy = ExecutablePolicy::new([program.to_path_buf()]);
+        CommandSpec::new(
+            policy
+                .resolve(program)
+                .expect("test executable must be resolvable"),
+        )
+    }
 
     fn limits(timeout: Duration) -> ProcessLimits {
         ProcessLimits::new(timeout, 1024 * 1024).expect("valid limits")
@@ -188,7 +257,7 @@ mod tests {
     #[test]
     fn runs_successfully_and_captures_stdout() {
         let runner = LinuxProcessRunner;
-        let spec = CommandSpec::new(echo()).arg("hello").arg("a b; rm -rf /");
+        let spec = spec(echo()).arg("hello").arg("a b; rm -rf /");
         let output = runner
             .run(&spec, limits(Duration::from_secs(5)), &CancelToken::new())
             .expect("run echo");
@@ -205,7 +274,7 @@ mod tests {
     fn distinguishes_non_zero_exit() {
         let runner = LinuxProcessRunner;
         let false_path = std::fs::canonicalize("/bin/false").expect("false");
-        let spec = CommandSpec::new(false_path);
+        let spec = spec(false_path);
         let output = runner
             .run(&spec, limits(Duration::from_secs(5)), &CancelToken::new())
             .expect("run false");
@@ -215,19 +284,9 @@ mod tests {
     }
 
     #[test]
-    fn missing_executable_is_an_error() {
-        let runner = LinuxProcessRunner;
-        let spec = CommandSpec::new("/nonexistent/opd-tool");
-        let error = runner
-            .run(&spec, limits(Duration::from_secs(5)), &CancelToken::new())
-            .unwrap_err();
-        assert_eq!(error.code(), ErrorCode::InvalidArgument);
-    }
-
-    #[test]
     fn timeout_kills_the_group_and_reports_it() {
         let runner = LinuxProcessRunner;
-        let spec = CommandSpec::new(sleep()).arg("30");
+        let spec = spec(sleep()).arg("30");
         let started = Instant::now();
         let output = runner
             .run(
@@ -248,7 +307,7 @@ mod tests {
         let runner = LinuxProcessRunner;
         let cancel = CancelToken::new();
         cancel.cancel();
-        let spec = CommandSpec::new(sleep()).arg("30");
+        let spec = spec(sleep()).arg("30");
         let started = Instant::now();
         let output = runner
             .run(&spec, limits(Duration::from_secs(30)), &cancel)
@@ -263,7 +322,7 @@ mod tests {
     fn large_stdout_is_drained_and_capped() {
         let runner = LinuxProcessRunner;
         let yes = std::fs::canonicalize("/usr/bin/yes").expect("yes");
-        let spec = CommandSpec::new(yes);
+        let spec = spec(yes);
         let output = runner
             .run(
                 &spec,
@@ -280,7 +339,7 @@ mod tests {
     fn large_stderr_is_drained_and_capped() {
         let runner = LinuxProcessRunner;
         let ls = std::fs::canonicalize("/bin/ls").expect("ls");
-        let mut spec = CommandSpec::new(ls);
+        let mut spec = spec(ls);
         for _ in 0..200 {
             spec = spec.arg("/definitely/missing/opendumper");
         }
@@ -302,10 +361,7 @@ mod tests {
         let runner = LinuxProcessRunner;
         let timeout_bin = std::fs::canonicalize("/usr/bin/timeout").expect("timeout");
         let sleep_bin = std::fs::canonicalize("/usr/bin/sleep").expect("sleep");
-        let spec = CommandSpec::new(timeout_bin)
-            .arg("30")
-            .arg(sleep_bin)
-            .arg("30");
+        let spec = spec(timeout_bin).arg("30").arg(sleep_bin).arg("30");
         let output = runner
             .run(
                 &spec,

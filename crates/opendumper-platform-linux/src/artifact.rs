@@ -97,7 +97,7 @@ impl WorkDirectory {
             return Err(invalid("output plan is not a file"));
         }
         let source = source.as_ref();
-        if !source.is_file() {
+        if !fs::symlink_metadata(source)?.file_type().is_file() {
             return Err(invalid("source artifact is not a regular file"));
         }
         let parent = revalidate_parent(plan)?;
@@ -117,6 +117,7 @@ impl WorkDirectory {
             io::copy(&mut input, &mut output)?;
             output.sync_all()?;
             fs::hard_link(&temp, destination)?;
+            File::open(&parent)?.sync_all()?;
             Ok(destination.to_path_buf())
         })();
         let _ = fs::remove_file(&temp);
