@@ -11,7 +11,7 @@
 | QG-002 | Lint | `cargo clippy --workspace --all-targets -- -D warnings` | ブロック |
 | QG-003 | テスト | `cargo test --workspace` | ブロック |
 | QG-004 | ビルド | `cargo build --workspace --locked` | ブロック |
-| QG-005 | アナライザー (必須 4 種) | `tools/analyzers/run.sh --all --format json` | 推奨: ブロック (Owner 裁定待ち) |
+| QG-005 | アナライザー (必須 4 種) | `tools/analyzers/run.sh --all --format json --base origin/main` | 推奨: ブロック (Owner 裁定待ち) |
 | QG-006 | 依存ライセンス・供給網 | `cargo deny check` | ブロック |
 | QG-007 | 既知脆弱性 | `cargo audit` | ブロック (修正不能なら明示記録) |
 | QG-008 | 独立レビュー | 別エージェント/セッション、read-only | ブロック |

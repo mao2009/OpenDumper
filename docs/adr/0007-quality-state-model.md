@@ -12,13 +12,15 @@ one track of a reference. A boolean success would hide that.
 
 Represent quality as a state plus evidence and limitations:
 
-- `VERIFIED`: the whole media matched an external trusted reference.
-- `CONSISTENT`: independent reads agreed; no external reference.
+- `UNKNOWN`: no quality evidence, or the result is not usable.
 - `READ_COMPLETE`: all sectors returned without reported error, no further
   evidence.
+- `CONSISTENT`: independent reads agreed; no external reference.
+- `VERIFIED`: the whole media matched an external trusted reference.
 - `DEGRADED`: information was missing or a documented fallback was needed.
-- `FAILED`: no usable result.
-- `CANCELLED`: the caller cancelled.
+
+`FAILED` and `CANCELLED` are **job** states, not quality states; see
+ADR-0011 and `opendumper-core::job`.
 
 Two matching reads never imply `VERIFIED`. A single matching track never
 implies media-wide `VERIFIED`. The state names and exact conditions are

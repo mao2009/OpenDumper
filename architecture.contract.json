@@ -25,7 +25,6 @@
     {
       "name": "interface",
       "crates": [
-        "opendumper-cli",
         "opendumper"
       ],
       "description": "CLI adapter and composition root. A future MCP/GUI adapter belongs here too."

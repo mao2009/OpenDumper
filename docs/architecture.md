@@ -57,9 +57,9 @@ core  <-  app  <-  platform-linux
 - 循環依存
 
 これは `architecture.contract.json` で機械的に検証する。
-契約の interface レイヤーにはパッケージ名 `opendumper-cli` と、そのバイナリターゲット名
-`opendumper` の両方を列挙する。アナライザーはターゲット名でモジュールを解決するため、
-ターゲット名を省略すると未分類になる。
+契約の interface レイヤーにはバイナリターゲット名 `opendumper` を列挙する。
+パッケージ名は `opendumper-cli` だが、アナライザーはターゲット名でモジュールを解決するため、
+パッケージ名だけでは未分類になる。
 
 ### クレートを増やす条件
 

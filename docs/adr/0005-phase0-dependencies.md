@@ -16,8 +16,10 @@ Adopt `clap` 4.6.10, `serde` 1.0.230, `serde_json` 1.0.157 and `thiserror`
 Do not adopt `rmcp`, `tokio`, `tracing`, `chd-rs`, `opticaldiscs` or external
 tools until the corresponding phase and an Owner decision (OD-010, OD-006).
 
-Reject for linking: `libcdio-rs` (GPL-3.0-or-later) and `chdlady`
-(AGPL-3.0-or-later), because they are incompatible with an MIT binary.
+Do not link `libcdio-rs` (GPL-3.0-or-later) or `chdlady`
+(AGPL-3.0-or-later) in Phase 0: no concrete requirement for them has been
+demonstrated (POC-08), and linking them would affect the distribution license.
+This is not a permanent exclusion based on license; see ADR-0012 and OD-001.
 
 ## Consequences
 
