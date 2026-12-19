@@ -428,12 +428,12 @@ mod tests {
     #[test]
     fn unknown_and_conditional_are_not_assessable() {
         let unknown = MockBackend::new(MockScenario::UnknownCapability);
-        let assessment = assess(&[("raw", &unknown.capabilities().raw_sector)]);
+        let assessment = assess(&[("raw", &unknown.capabilities().raw_sector)]).unwrap();
         assert!(!assessment.satisfied());
         assert_eq!(assessment.unknown(), ["raw"]);
 
         let conditional = MockBackend::new(MockScenario::ConditionalCapability);
-        let assessment = assess(&[("c2", &conditional.capabilities().c2)]);
+        let assessment = assess(&[("c2", &conditional.capabilities().c2)]).unwrap();
         assert!(!assessment.satisfied());
         assert_eq!(assessment.conditional(), ["c2"]);
     }

@@ -457,9 +457,21 @@ impl CapabilityAssessment {
 
 /// Assess requirements against capability declarations.
 ///
-/// Unknown and conditional capabilities are never treated as satisfied.
-#[must_use]
-pub fn assess(required: &[(&str, &Capability)]) -> CapabilityAssessment {
+/// Unknown and conditional capabilities are never treated as satisfied. An
+/// empty requirement list is rejected instead of trivially passing, so a
+/// missing capability specification cannot look like success (CR-18).
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::InvalidArgument`] when no required capability is
+/// specified.
+pub fn assess(required: &[(&str, &Capability)]) -> Result<CapabilityAssessment, OpenDumperError> {
+    if required.is_empty() {
+        return Err(OpenDumperError::new(
+            ErrorCode::InvalidArgument,
+            "at least one required capability must be specified",
+        ));
+    }
     let mut assessment = CapabilityAssessment {
         satisfied: true,
         missing: Vec::new(),
@@ -477,7 +489,7 @@ pub fn assess(required: &[(&str, &Capability)]) -> CapabilityAssessment {
     assessment.satisfied = assessment.missing.is_empty()
         && assessment.unknown.is_empty()
         && assessment.conditional.is_empty();
-    assessment
+    Ok(assessment)
 }
 
 #[cfg(test)]
@@ -520,9 +532,15 @@ mod tests {
     }
 
     #[test]
+    fn empty_requirements_are_rejected() {
+        let error = assess(&[]).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+    }
+
+    #[test]
     fn unknown_capability_is_not_satisfied() {
         let capability = Capability::unknown();
-        let assessment = assess(&[("pregap", &capability)]);
+        let assessment = assess(&[("pregap", &capability)]).unwrap();
         assert!(!assessment.satisfied());
         assert_eq!(assessment.unknown(), ["pregap"]);
     }
@@ -530,7 +548,7 @@ mod tests {
     #[test]
     fn conditional_capability_is_not_satisfied() {
         let capability = Capability::conditional("requires a specific drive");
-        let assessment = assess(&[("c2", &capability)]);
+        let assessment = assess(&[("c2", &capability)]).unwrap();
         assert!(!assessment.satisfied());
         assert_eq!(assessment.conditional(), ["c2"]);
     }
@@ -538,7 +556,7 @@ mod tests {
     #[test]
     fn missing_capability_is_rejected() {
         let capability = Capability::unsupported(None);
-        let assessment = assess(&[("subchannel", &capability)]);
+        let assessment = assess(&[("subchannel", &capability)]).unwrap();
         assert!(!assessment.satisfied());
         assert_eq!(assessment.missing(), ["subchannel"]);
     }
@@ -549,7 +567,7 @@ mod tests {
         let two = Capability::supported(
             Evidence::try_new(EvidenceSource::SourceCode, "src/x.rs").unwrap(),
         );
-        let assessment = assess(&[("raw", &one), ("audio", &two)]);
+        let assessment = assess(&[("raw", &one), ("audio", &two)]).unwrap();
         assert!(assessment.satisfied());
     }
 

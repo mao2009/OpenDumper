@@ -11,11 +11,12 @@ pub mod capability;
 pub mod doctor;
 pub mod mock;
 pub mod ports;
+pub mod process;
 pub mod service;
 
 pub use api::{
-    API_SCHEMA_VERSION, MediaSummary, OutputKind, OutputPlan, OutputRequest, OverwritePolicy,
-    plan_output,
+    API_SCHEMA_VERSION, MediaSummary, OutputKind, OutputPlan, OutputPolicy, OutputRequest,
+    OverwritePolicy, plan_output,
 };
 pub use backend::{ArtifactState, Backend, BackendRun, ReadRequest, RunOutcome};
 pub use capability::{
@@ -26,4 +27,8 @@ pub use capability::{
 pub use doctor::{Check, CheckStatus, DoctorReport};
 pub use mock::{MockBackend, MockScenario};
 pub use ports::{DriveEnumerator, DriveInfo};
+pub use process::{
+    CancelToken, CheckedProcessError, CommandSpec, ExecutablePolicy, ExitStatusInfo,
+    OutputValidator, ProcessLimits, ProcessOutput, ProcessRunner, run_checked,
+};
 pub use service::AppService;

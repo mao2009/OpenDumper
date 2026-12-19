@@ -5,6 +5,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod artifact;
+pub mod process;
+
 use std::fs;
 use std::path::Path;
 

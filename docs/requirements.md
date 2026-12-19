@@ -62,6 +62,7 @@ DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象�
 | PRD-010 | UI | Headless First, GUI Ready。GUI 採用は未決定で、初期実装に含めない。 | OWNER_CONFIRMED |
 | PRD-011 | 実装方針 | Reuse First。既存 OSS・ライブラリ・外部ツールを最大限活用し、成熟技術を再実装しない。独自吸い出しエンジンは必須目標としない。GPL/LGPL/AGPL/MPL 等も調査対象から除外しない。ライセンスは技術選定と配布条件の評価後に決める。 | OWNER_CONFIRMED |
 | PRD-012 | 初期対応範囲 | CD-ROM と、対象ゲーム保存に必要な CD-DA・Mixed Mode・関連トラック構造。対象機種は PC Engine CD-ROM² / Super CD-ROM² / Arcade CD-ROM² と初代 PlayStation (PS1)。それ以外は初期対象外。 | OWNER_CONFIRMED |
+| PRD-013 | 開発優先度 | MVP の完成と実用化を最優先する。汎用プロセス管理フレームワークや高度なジョブ管理の構築自体を目的としない。基盤の完成度やテスト件数ではなく、利用者が実際にできることを重視する。 | OWNER_CONFIRMED |
 
 ## 4. 機能要件
 
