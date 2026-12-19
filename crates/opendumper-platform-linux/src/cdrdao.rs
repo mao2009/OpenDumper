@@ -133,6 +133,12 @@ fn probe_version(
             "cdrdao version probe did not succeed",
         ));
     }
+    if output.output_truncated() {
+        return Err(OpenDumperError::new(
+            ErrorCode::Unsupported,
+            "cdrdao version probe output was truncated",
+        ));
+    }
     let mut text = String::from_utf8_lossy(output.stdout()).into_owned();
     text.push_str(&String::from_utf8_lossy(output.stderr()));
     for line in text.lines() {

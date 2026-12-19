@@ -151,8 +151,8 @@ opendumper mcp serve
 | `--allow-root PATH` | 出力を許可する信頼済みルート。省略時はカレントディレクトリ |
 | `--subchannel` | R-W サブチャンネル読み取りを要求 |
 | `--read-speed N` | 読み取り速度 |
-| `--timeout-seconds N` | バックエンドのタイムアウト (既定 1800) |
-| `--cdrdao PATH` | cdrdao 実行ファイル。省略時は PATH から検出 |
+| `--timeout-seconds N` | バックエンドのタイムアウト (既定 1800、範囲 1〜86400) |
+| `--cdrdao PATH` | cdrdao 実行ファイル。省略時は PATH から検出。信頼できる運用者入力であり、MCP クライアント等の値を渡してはならない |
 
 - 出力は cdrdao の TOC + BIN。CUE はまだ生成しない (`bin-cue` は `NOT_IMPLEMENTED`)。
 - cdrdao の終了コード 0 だけでは成功にしない。TOC のトラックと DATAFILE 参照を検証し、
