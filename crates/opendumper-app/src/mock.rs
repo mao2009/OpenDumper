@@ -52,6 +52,10 @@ pub enum MockScenario {
 
 const MOCK_SECTORS: u32 = 100;
 
+fn mock_request() -> ReadRequest {
+    ReadRequest::new(0, MOCK_SECTORS).expect("static mock request")
+}
+
 fn evidence(source: EvidenceSource, reference: &str) -> Evidence {
     Evidence::try_new(source, reference).expect("static mock evidence is valid")
 }
@@ -72,9 +76,10 @@ fn unknown_drive() -> DriveCapabilities {
 }
 
 fn success_run(sectors: u32) -> BackendRun {
+    let request = ReadRequest::new(0, sectors).expect("static mock request");
     BackendRun::new(
+        request,
         RunOutcome::Completed,
-        sectors,
         sectors,
         ArtifactState::Complete,
         None,
@@ -87,6 +92,7 @@ pub struct MockBackend {
     drive: DriveCapabilities,
     environment: EnvironmentCapabilities,
     media: Option<MediaCharacteristics>,
+    lead_out: Option<i64>,
     script: VecDeque<BackendRun>,
     scenario: MockScenario,
 }
@@ -105,9 +111,9 @@ impl MockBackend {
             device_access: Capability::unknown(),
             permissions: Capability::unknown(),
         };
-        let mut media = Some(MediaCharacteristics::from_toc(&fixtures::synthetic_toc(
-            SyntheticDisc::PcEngineMixedMode,
-        )));
+        let synthetic_toc = fixtures::synthetic_toc(SyntheticDisc::PcEngineMixedMode);
+        let mut media = Some(MediaCharacteristics::from_toc(&synthetic_toc));
+        let mut lead_out = Some(synthetic_toc.lead_out_lba());
         let script = match scenario {
             MockScenario::BackendCapabilities => {
                 capabilities.raw_sector = Capability::supported(evidence(
@@ -142,27 +148,27 @@ impl MockBackend {
                 VecDeque::from([success_run(100)])
             }
             MockScenario::Failure => VecDeque::from([BackendRun::new(
+                mock_request(),
                 RunOutcome::Failed,
-                100,
                 0,
                 ArtifactState::None,
                 Some(OpenDumperError::new(ErrorCode::Internal, "mock failure")),
             )]),
             MockScenario::PartialSuccess => VecDeque::from([BackendRun::new(
+                mock_request(),
                 RunOutcome::Partial,
-                100,
                 40,
                 ArtifactState::Incomplete,
                 None,
             )]),
             MockScenario::UnsupportedCapability => {
                 capabilities.raw_sector = Capability::unsupported(Some(evidence(
-                    EvidenceSource::OfficialDocumentation,
+                    EvidenceSource::SyntheticData,
                     "mock:unsupported",
                 )));
                 VecDeque::from([BackendRun::new(
+                    mock_request(),
                     RunOutcome::Failed,
-                    100,
                     0,
                     ArtifactState::Incomplete,
                     Some(OpenDumperError::new(
@@ -172,8 +178,8 @@ impl MockBackend {
                 )])
             }
             MockScenario::UnknownCapability => VecDeque::from([BackendRun::new(
+                mock_request(),
                 RunOutcome::Failed,
-                100,
                 0,
                 ArtifactState::Incomplete,
                 Some(OpenDumperError::new(
@@ -184,42 +190,43 @@ impl MockBackend {
             MockScenario::ConditionalCapability => {
                 capabilities.c2 = Capability::conditional("only on listed drives");
                 VecDeque::from([BackendRun::new(
+                    mock_request(),
                     RunOutcome::Partial,
-                    100,
                     50,
                     ArtifactState::Incomplete,
                     None,
                 )])
             }
             MockScenario::ReadError => VecDeque::from([BackendRun::new(
+                mock_request(),
                 RunOutcome::Failed,
-                100,
                 10,
                 ArtifactState::Incomplete,
                 Some(OpenDumperError::new(ErrorCode::Io, "mock read error")),
             )]),
             MockScenario::Cancel => VecDeque::from([BackendRun::new(
+                mock_request(),
                 RunOutcome::Cancelled,
-                100,
                 30,
                 ArtifactState::Incomplete,
                 None,
             )]),
             MockScenario::Timeout => VecDeque::from([BackendRun::new(
+                mock_request(),
                 RunOutcome::TimedOut,
-                100,
                 20,
                 ArtifactState::Incomplete,
                 None,
             )]),
             MockScenario::EnvironmentMissing => {
                 media = None;
+                lead_out = None;
                 environment.tool = ToolAvailability::Unavailable;
                 environment.device_access = Capability::unsupported(None);
                 environment.permissions = Capability::unsupported(None);
                 VecDeque::from([BackendRun::new(
+                    mock_request(),
                     RunOutcome::Failed,
-                    0,
                     0,
                     ArtifactState::None,
                     Some(OpenDumperError::new(
@@ -229,8 +236,8 @@ impl MockBackend {
                 )])
             }
             MockScenario::IncompleteArtifact => VecDeque::from([BackendRun::new(
+                mock_request(),
                 RunOutcome::Completed,
-                100,
                 100,
                 ArtifactState::Incomplete,
                 None,
@@ -241,6 +248,7 @@ impl MockBackend {
             drive,
             environment,
             media,
+            lead_out,
             script,
             scenario,
         }
@@ -280,21 +288,38 @@ impl Backend for MockBackend {
     }
 
     fn read(&mut self, request: &ReadRequest) -> BackendRun {
+        if let Some(lead_out) = self.lead_out {
+            let end = request
+                .start_lba()
+                .checked_add(i64::from(request.sectors()));
+            if end.is_none_or(|end| end > lead_out) {
+                return BackendRun::new(
+                    *request,
+                    RunOutcome::Failed,
+                    0,
+                    ArtifactState::None,
+                    Some(OpenDumperError::new(
+                        ErrorCode::InvalidArgument,
+                        "request is outside the synthetic media range",
+                    )),
+                );
+            }
+        }
         match self.script.pop_front() {
-            Some(run) if run.sectors_requested() == request.sectors() => run,
-            Some(run) => BackendRun::new(
+            Some(run) if run.request() == *request => run,
+            Some(_) => BackendRun::new(
+                *request,
                 RunOutcome::Failed,
-                request.sectors(),
-                run.sectors_read(),
+                0,
                 ArtifactState::None,
                 Some(OpenDumperError::new(
                     ErrorCode::InvalidArgument,
-                    "mock script does not match the requested sector count",
+                    "mock script does not match the requested range",
                 )),
             ),
             None => BackendRun::new(
+                *request,
                 RunOutcome::Failed,
-                request.sectors(),
                 0,
                 ArtifactState::None,
                 Some(OpenDumperError::new(
@@ -454,11 +479,62 @@ mod tests {
     }
 
     #[test]
-    fn mismatched_script_is_a_failure() {
+    fn mismatched_script_sector_count_is_rejected_without_reads() {
         let mut backend = MockBackend::new(MockScenario::Success);
         let request = ReadRequest::new(0, 50).expect("valid request");
         let run = backend.read(&request);
         assert!(!run.succeeded());
+        assert_eq!(run.outcome(), RunOutcome::Failed);
+        assert_eq!(run.artifact(), ArtifactState::None);
+        assert_eq!(run.sectors_read(), 0);
+        assert_eq!(
+            run.error().map(OpenDumperError::code),
+            Some(ErrorCode::InvalidArgument)
+        );
+    }
+
+    #[test]
+    fn mismatched_script_start_lba_is_rejected_without_reads() {
+        let mut backend = MockBackend::new(MockScenario::Success);
+        let request = ReadRequest::new(100, MOCK_SECTORS).expect("valid request");
+        let run = backend.read(&request);
+        assert!(!run.succeeded());
+        assert_eq!(run.outcome(), RunOutcome::Failed);
+        assert_eq!(run.artifact(), ArtifactState::None);
+        assert_eq!(run.sectors_read(), 0);
+        assert_eq!(
+            run.error().map(OpenDumperError::code),
+            Some(ErrorCode::InvalidArgument)
+        );
+    }
+
+    #[test]
+    fn synthetic_media_range_is_enforced() {
+        // PC Engine fixture: lead-out is 400.
+        let mut backend = MockBackend::new(MockScenario::Success);
+        assert!(backend.read(&mock_request()).succeeded());
+        let boundary = ReadRequest::new(300, 100).expect("valid request");
+        backend.push_run(BackendRun::new(
+            boundary,
+            RunOutcome::Completed,
+            100,
+            ArtifactState::Complete,
+            None,
+        ));
+        assert!(backend.read(&boundary).succeeded());
+
+        let outside = ReadRequest::new(301, 100).expect("valid request");
+        backend.push_run(BackendRun::new(
+            outside,
+            RunOutcome::Completed,
+            100,
+            ArtifactState::Complete,
+            None,
+        ));
+        let run = backend.read(&outside);
+        assert!(!run.succeeded());
+        assert_eq!(run.sectors_read(), 0);
+        assert_eq!(run.artifact(), ArtifactState::None);
         assert_eq!(
             run.error().map(OpenDumperError::code),
             Some(ErrorCode::InvalidArgument)
@@ -494,12 +570,91 @@ mod tests {
     }
 
     #[test]
-    fn missing_environment_is_reported() {
+    fn missing_environment_reproduces_device_unavailable() {
         let backend = MockBackend::new(MockScenario::EnvironmentMissing);
         assert_eq!(backend.environment().tool, ToolAvailability::Unavailable);
         assert!(!backend.environment().device_access.is_usable());
         assert!(backend.media().is_err());
-        assert!(!run(MockScenario::EnvironmentMissing).succeeded());
+
+        let run = run(MockScenario::EnvironmentMissing);
+        assert_eq!(run.outcome(), RunOutcome::Failed);
+        assert_eq!(
+            run.error().map(OpenDumperError::code),
+            Some(ErrorCode::DeviceUnavailable)
+        );
+        assert_eq!(run.sectors_read(), 0);
+        assert_eq!(run.artifact(), ArtifactState::None);
+        assert!(!run.succeeded());
+    }
+
+    #[test]
+    fn failure_scenarios_have_exact_outcomes() {
+        let cases = [
+            (
+                MockScenario::Failure,
+                RunOutcome::Failed,
+                ArtifactState::None,
+                0,
+            ),
+            (
+                MockScenario::PartialSuccess,
+                RunOutcome::Partial,
+                ArtifactState::Incomplete,
+                40,
+            ),
+            (
+                MockScenario::ReadError,
+                RunOutcome::Failed,
+                ArtifactState::Incomplete,
+                10,
+            ),
+            (
+                MockScenario::Cancel,
+                RunOutcome::Cancelled,
+                ArtifactState::Incomplete,
+                30,
+            ),
+            (
+                MockScenario::Timeout,
+                RunOutcome::TimedOut,
+                ArtifactState::Incomplete,
+                20,
+            ),
+            (
+                MockScenario::IncompleteArtifact,
+                RunOutcome::Completed,
+                ArtifactState::Incomplete,
+                100,
+            ),
+        ];
+        for (scenario, outcome, artifact, sectors) in cases {
+            let run = run(scenario);
+            assert_eq!(run.outcome(), outcome, "{scenario:?} outcome");
+            assert_eq!(run.artifact(), artifact, "{scenario:?} artifact");
+            assert_eq!(run.sectors_read(), sectors, "{scenario:?} sectors");
+            assert!(!run.succeeded(), "{scenario:?} must not succeed");
+        }
+        assert_eq!(
+            run(MockScenario::Failure)
+                .error()
+                .map(OpenDumperError::code),
+            Some(ErrorCode::Internal)
+        );
+        assert_eq!(
+            run(MockScenario::ReadError)
+                .error()
+                .map(OpenDumperError::code),
+            Some(ErrorCode::Io)
+        );
+    }
+
+    #[test]
+    fn mock_capability_evidence_is_synthetic() {
+        let backend = MockBackend::new(MockScenario::UnsupportedCapability);
+        assert_eq!(
+            backend.capabilities().raw_sector.evidence()[0].source(),
+            EvidenceSource::SyntheticData
+        );
     }
 
     #[test]

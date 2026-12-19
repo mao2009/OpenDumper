@@ -94,8 +94,8 @@ pub enum ArtifactState {
 /// `RunOutcome::Completed`.
 #[derive(Debug)]
 pub struct BackendRun {
+    request: ReadRequest,
     outcome: RunOutcome,
-    sectors_requested: u32,
     sectors_read: u32,
     artifact: ArtifactState,
     error: Option<OpenDumperError>,
@@ -103,18 +103,18 @@ pub struct BackendRun {
 }
 
 impl BackendRun {
-    /// Record a run.
+    /// Record a run for a specific request.
     #[must_use]
     pub fn new(
+        request: ReadRequest,
         outcome: RunOutcome,
-        sectors_requested: u32,
         sectors_read: u32,
         artifact: ArtifactState,
         error: Option<OpenDumperError>,
     ) -> Self {
         Self {
+            request,
             outcome,
-            sectors_requested,
             sectors_read,
             artifact,
             error,
@@ -135,10 +135,22 @@ impl BackendRun {
         self.outcome
     }
 
+    /// The request this run answers.
+    #[must_use]
+    pub const fn request(&self) -> ReadRequest {
+        self.request
+    }
+
+    /// First LBA of the request.
+    #[must_use]
+    pub const fn start_lba(&self) -> i64 {
+        self.request.start_lba()
+    }
+
     /// Requested sectors.
     #[must_use]
     pub const fn sectors_requested(&self) -> u32 {
-        self.sectors_requested
+        self.request.sectors()
     }
 
     /// Sectors actually obtained.
@@ -165,14 +177,18 @@ impl BackendRun {
         &self.observed
     }
 
-    /// True only for a completed run with a complete artifact, no error, and
-    /// every requested sector read.
+    /// True only for a non-empty request, a completed run with a complete
+    /// artifact, no error, and exactly every requested sector read.
+    ///
+    /// Partial, over-read, zero-sector, incomplete-artifact and errored runs
+    /// are never successes.
     #[must_use]
     pub fn succeeded(&self) -> bool {
-        self.outcome == RunOutcome::Completed
+        self.request.sectors() > 0
+            && self.outcome == RunOutcome::Completed
             && self.artifact == ArtifactState::Complete
             && self.error.is_none()
-            && self.sectors_read == self.sectors_requested
+            && self.sectors_read == self.request.sectors()
     }
 }
 
@@ -217,11 +233,33 @@ mod tests {
         );
     }
 
+    fn request(sectors: u32) -> ReadRequest {
+        ReadRequest::new(0, sectors).expect("valid request")
+    }
+
+    #[test]
+    fn zero_sector_run_is_never_success() {
+        // Bypass ReadRequest::new on purpose: succeeded() must stay defensive
+        // even if an invalid request is constructed internally.
+        let invalid = ReadRequest {
+            start_lba: 0,
+            sectors: 0,
+        };
+        let run = BackendRun::new(
+            invalid,
+            RunOutcome::Completed,
+            0,
+            ArtifactState::Complete,
+            None,
+        );
+        assert!(!run.succeeded());
+    }
+
     #[test]
     fn completed_incomplete_artifact_is_not_success() {
         let run = BackendRun::new(
+            request(100),
             RunOutcome::Completed,
-            100,
             100,
             ArtifactState::Incomplete,
             None,
@@ -232,8 +270,8 @@ mod tests {
     #[test]
     fn completed_with_error_is_not_success() {
         let run = BackendRun::new(
+            request(100),
             RunOutcome::Completed,
-            100,
             100,
             ArtifactState::Complete,
             Some(OpenDumperError::new(ErrorCode::Io, "read error")),
@@ -244,12 +282,38 @@ mod tests {
     #[test]
     fn short_read_is_not_success() {
         let run = BackendRun::new(
+            request(100),
             RunOutcome::Completed,
-            100,
             99,
             ArtifactState::Complete,
             None,
         );
         assert!(!run.succeeded());
+    }
+
+    #[test]
+    fn over_read_is_not_success() {
+        let run = BackendRun::new(
+            request(100),
+            RunOutcome::Completed,
+            101,
+            ArtifactState::Complete,
+            None,
+        );
+        assert!(!run.succeeded());
+    }
+
+    #[test]
+    fn complete_matching_read_is_success() {
+        let run = BackendRun::new(
+            request(100),
+            RunOutcome::Completed,
+            100,
+            ArtifactState::Complete,
+            None,
+        );
+        assert!(run.succeeded());
+        assert_eq!(run.start_lba(), 0);
+        assert_eq!(run.sectors_requested(), 100);
     }
 }
