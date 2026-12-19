@@ -9,7 +9,7 @@
 //! A backend that declares support never promotes [`opendumper_core::QualityState`].
 //! Quality is decided separately from observed results.
 
-use opendumper_core::{MediaKind, Toc};
+use opendumper_core::{ErrorCode, MediaKind, OpenDumperError, Toc};
 use serde::{Deserialize, Serialize};
 
 /// Whether a capability is available.
@@ -46,22 +46,47 @@ pub enum EvidenceSource {
 }
 
 /// A reference supporting a capability claim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Fields are private and the type is serialize-only, so an empty reference
+/// cannot be produced through serde or a struct literal. This enforces the
+/// *presence* of a traceable reference; it does not prove its content is true.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Evidence {
-    /// Evidence class.
-    pub source: EvidenceSource,
-    /// Stable reference: URL, file and line, command, or environment ID.
-    pub reference: String,
+    source: EvidenceSource,
+    reference: String,
 }
 
 impl Evidence {
-    /// Create evidence.
-    #[must_use]
-    pub fn new(source: EvidenceSource, reference: impl Into<String>) -> Self {
-        Self {
-            source,
-            reference: reference.into(),
+    /// Create evidence with a non-empty, non-whitespace reference.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::InvalidArgument`] when the reference is empty or
+    /// whitespace only.
+    pub fn try_new(
+        source: EvidenceSource,
+        reference: impl Into<String>,
+    ) -> Result<Self, OpenDumperError> {
+        let reference = reference.into();
+        if reference.trim().is_empty() {
+            return Err(OpenDumperError::new(
+                ErrorCode::InvalidArgument,
+                "evidence reference must not be empty",
+            ));
         }
+        Ok(Self { source, reference })
+    }
+
+    /// Evidence class.
+    #[must_use]
+    pub const fn source(&self) -> EvidenceSource {
+        self.source
+    }
+
+    /// Stable reference: URL, file and line, command, or environment ID.
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
     }
 }
 
@@ -381,7 +406,7 @@ pub enum ObservedOutcome {
 }
 
 /// A measured result for one capability.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ObservedCapability {
     /// Capability name (stable identifier from the backend or drive model).
     pub capability: String,
@@ -392,16 +417,42 @@ pub struct ObservedCapability {
 }
 
 /// Result of checking required capabilities.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Fields are private and there is no public constructor: only [`assess`] can
+/// produce an assessment, and it cannot be modified afterwards. Serialize-only,
+/// like the other validated result types.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CapabilityAssessment {
+    satisfied: bool,
+    missing: Vec<String>,
+    unknown: Vec<String>,
+    conditional: Vec<String>,
+}
+
+impl CapabilityAssessment {
     /// True only when every required capability is `Supported`.
-    pub satisfied: bool,
+    #[must_use]
+    pub const fn satisfied(&self) -> bool {
+        self.satisfied
+    }
+
     /// Required capabilities that are unsupported.
-    pub missing: Vec<String>,
+    #[must_use]
+    pub fn missing(&self) -> &[String] {
+        &self.missing
+    }
+
     /// Required capabilities that are unknown.
-    pub unknown: Vec<String>,
+    #[must_use]
+    pub fn unknown(&self) -> &[String] {
+        &self.unknown
+    }
+
     /// Required capabilities that are conditional.
-    pub conditional: Vec<String>,
+    #[must_use]
+    pub fn conditional(&self) -> &[String] {
+        &self.conditional
+    }
 }
 
 /// Assess requirements against capability declarations.
@@ -435,7 +486,7 @@ mod tests {
     use opendumper_core::{Track, TrackKind};
 
     fn documented() -> Evidence {
-        Evidence::new(EvidenceSource::OfficialDocumentation, "docs/example")
+        Evidence::try_new(EvidenceSource::OfficialDocumentation, "docs/example").unwrap()
     }
 
     #[test]
@@ -456,41 +507,50 @@ mod tests {
         let capability = Capability::supported(documented());
         assert_eq!(capability.evidence().len(), 1);
         assert_eq!(
-            capability.evidence()[0].source,
+            capability.evidence()[0].source(),
             EvidenceSource::OfficialDocumentation
         );
+    }
+
+    #[test]
+    fn rejects_empty_evidence_reference() {
+        assert!(Evidence::try_new(EvidenceSource::SourceCode, "").is_err());
+        assert!(Evidence::try_new(EvidenceSource::SourceCode, "   ").is_err());
+        assert!(Evidence::try_new(EvidenceSource::SourceCode, "src/x.rs").is_ok());
     }
 
     #[test]
     fn unknown_capability_is_not_satisfied() {
         let capability = Capability::unknown();
         let assessment = assess(&[("pregap", &capability)]);
-        assert!(!assessment.satisfied);
-        assert_eq!(assessment.unknown, vec!["pregap"]);
+        assert!(!assessment.satisfied());
+        assert_eq!(assessment.unknown(), ["pregap"]);
     }
 
     #[test]
     fn conditional_capability_is_not_satisfied() {
         let capability = Capability::conditional("requires a specific drive");
         let assessment = assess(&[("c2", &capability)]);
-        assert!(!assessment.satisfied);
-        assert_eq!(assessment.conditional, vec!["c2"]);
+        assert!(!assessment.satisfied());
+        assert_eq!(assessment.conditional(), ["c2"]);
     }
 
     #[test]
     fn missing_capability_is_rejected() {
         let capability = Capability::unsupported(None);
         let assessment = assess(&[("subchannel", &capability)]);
-        assert!(!assessment.satisfied);
-        assert_eq!(assessment.missing, vec!["subchannel"]);
+        assert!(!assessment.satisfied());
+        assert_eq!(assessment.missing(), ["subchannel"]);
     }
 
     #[test]
     fn all_supported_is_satisfied() {
         let one = Capability::supported(documented());
-        let two = Capability::supported(Evidence::new(EvidenceSource::SourceCode, "src/x.rs"));
+        let two = Capability::supported(
+            Evidence::try_new(EvidenceSource::SourceCode, "src/x.rs").unwrap(),
+        );
         let assessment = assess(&[("raw", &one), ("audio", &two)]);
-        assert!(assessment.satisfied);
+        assert!(assessment.satisfied());
     }
 
     #[test]
@@ -540,7 +600,7 @@ mod tests {
         // Adding real-media evidence changes evidence only; the support state
         // is set by the caller and never inferred by this model.
         let capability = Capability::unknown()
-            .with_evidence(Evidence::new(EvidenceSource::RealMedia, "env-2026-12-19"));
+            .with_evidence(Evidence::try_new(EvidenceSource::RealMedia, "env-2026-12-19").unwrap());
         assert_eq!(capability.support(), Support::Unknown);
         assert!(!capability.is_usable());
     }
