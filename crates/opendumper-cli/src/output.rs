@@ -4,11 +4,9 @@
 //! Once the MCP server exists, its protocol stream will use stdout while logs
 //! move to stderr (see `docs/mcp.md`).
 
-use opendumper_app::{CheckStatus, DoctorReport, DriveInfo};
+use opendumper_app::{API_SCHEMA_VERSION, CheckStatus, DoctorReport, DriveInfo};
 use opendumper_core::OpenDumperError;
 use serde::Serialize;
-
-const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Serialize)]
 struct Success<'a, T: Serialize> {
@@ -40,7 +38,7 @@ struct ErrorBody<'a> {
 /// Returns an error when serialization fails (it should not for these types).
 pub fn success_json<T: Serialize>(data: &T) -> Result<String, serde_json::Error> {
     serde_json::to_string_pretty(&Success {
-        schema_version: SCHEMA_VERSION,
+        schema_version: API_SCHEMA_VERSION,
         ok: true,
         data,
     })
@@ -66,7 +64,7 @@ pub fn error_json_with_data<T: Serialize>(
     data: Option<&T>,
 ) -> Result<String, serde_json::Error> {
     serde_json::to_string_pretty(&Failure {
-        schema_version: SCHEMA_VERSION,
+        schema_version: API_SCHEMA_VERSION,
         ok: false,
         error: ErrorBody {
             code: error.code().as_str(),

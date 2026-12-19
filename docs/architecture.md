@@ -35,7 +35,7 @@
 
 ```text
 opendumper-core             ドメインのみ。OS/CLI/MCP 依存なし。
-opendumper-app              Application API とポート。OS I/O なし。
+opendumper-app              Application API とポート。OS 固有のデバイス I/O なし。移植可能な std::fs によるパス検証は許容。
 opendumper-platform-linux   Linux デバイスバックエンド。app のポートを実装。
 opendumper-cli              CLI。app/core/platform を組み立てる。
 ```
@@ -105,6 +105,33 @@ CLI/MCP -> Application API (DumpUseCase)
 - 吸い出しと出力形式は分離する (ADR-0003)。
 - 既存バックエンドで不足が確認されるまで自前の SCSI/MMC エンジンを作らない
   (PRD-011, ADR-0010)。
+
+### 4.3a Application API 基盤 (Issue #5)
+
+`opendumper-app` の共通 API は、インターフェースに依存しない最小限の型で構成する。
+
+- `API_SCHEMA_VERSION`: 結果契約の版。
+- `MediaSummary::from_toc(&Toc)`: 媒体種別、トラック数、データ/音声セクタ数、
+  リードアウト、表現できない情報を返す。セクタ数は **TOC のトラック長の合計** であり、
+  保存済み・検証済みセクタ数ではない。pregap/INDEX 00 の包含はバックエンド/形式依存で
+  未確定であることを limitations に明記する。TOC にない情報を捏造しない。
+- `plan_output(&OutputRequest, &OutputPolicy) -> OutputPlan`: 出力パスの事前検証。
+  - `OutputPolicy` は Application 側の信頼できる設定から構築し、CLI/MCP の出力パスを
+    許可ルートとして採用しない。未設定なら拒否する。
+  - 許可ルートは存在・ディレクトリ性を検証し、正規化する。
+  - 出力先の親を正規化し、許可ルートとの包含をパスコンポーネント単位で検証する
+    (文字列 prefix 比較はしない)。
+  - 親のシンボリックリンクは正規化して解決し、許可ルート外へ出る場合は拒否する。
+  - リーフのシンボリックリンク (dangling を含む) は常に拒否する。
+  - 既存パスは明示的な上書き許可がない限り拒否し、種別の一致を要求する。
+  - `OutputPlan` は private フィールドと読み取り専用アクセサーを持ち、`plan_output` 以外
+    からは生成できない。上書き方針を保持して後続の書き込み処理へ渡す。
+  - ファイルの作成・変更・削除は行わない。スナップショットであり、書き込み時の
+    TOCTOU 対策 (Issue #8) を代替しない。
+- `AppService::doctor` / `drives`: 既存のドライブ診断・列挙。
+
+バックエンド固有の引数解釈や OS 固有処理はこの層に置かない。
+能力モデルは Issue #6、外部プロセス管理は Issue #8、ジョブ管理は Issue #9 で追加する。
 
 ### 4.4 外部プロセス管理
 
