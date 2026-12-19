@@ -87,7 +87,7 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
   - knowledge-base: PASS
   - quality-scope: PASS
 
-### 6.2 必須化の手順 (Owner 承認が必要)
+### 6.2 必須化の手順 (OD-015 で方針承認済み。設定は #3 で行う)
 
 1. この PR をマージし、`main` に契約ファイルを導入する。
 2. 次の PR から documentation analyzer が base 契約を使った差分検証を行えることを確認する。
@@ -95,7 +95,7 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
 4. Analyzer の job 名を "Analyzers (advisory)" から "Analyzers" へ変更し、失敗をブロック扱いにする。
 5. GitHub の branch protection / ruleset で以下の required checks を設定する (Owner 承認後):
    - Rust (fmt, clippy, test, build)
-   - MSRV (1.88, proposed)
+   - MSRV (1.88)
    - cargo deny (licenses, bans, sources)
    - cargo audit (known vulnerabilities)
    - Analyzers

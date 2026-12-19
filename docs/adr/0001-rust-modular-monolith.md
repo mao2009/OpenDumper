@@ -1,6 +1,6 @@
 # ADR-0001: Rust modular monolith with a small workspace
 
-- Status: Proposed (Owner decision OD-009)
+- Status: Accepted (Owner decision OD-009)
 - Date: 2026-12-19
 
 ## Context

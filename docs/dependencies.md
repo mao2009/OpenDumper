@@ -16,8 +16,7 @@
 いずれも MIT と両立し、静的リンク可能。実行時依存はすべて Rust バイナリに静的リンクされる。
 推移的依存は Cargo.lock と `cargo deny` で監査する。
 
-MSRV: このツリーは `cargo +1.88 check --workspace --locked` で確認済み (2026-12-19)。
-ただし 1.88 の採用自体は Owner 裁定 OD-002 待ちである。
+MSRV: Rust 1.88 (Owner 裁定 OD-002)。Edition 2024 (OD-003) で `cargo +1.88 check/test --workspace --locked` を確認済み (2026-12-19)。
 
 ## 2. 調査のみ・未採用
 
@@ -120,15 +119,54 @@ MSRV: このツリーは `cargo +1.88 check --workspace --locked` で確認済�
 - Opticaldiscs と libchdman は現在 MIT/BSD-3 だが、過去版は GPL だった。採用バージョンを固定し、ライセンス履歴を混同しない。
 - 法的判断 (結合著作物、独立プログラム、AGPL のネットワーク利用) は未確定であり、必要なら専門家確認を行う。
 
-## 10. Round 2 の推奨依存構成
+## 10. 採用構成 (Owner 裁定済み)
 
 技術選定の詳細は `docs/research/reuse-evaluation.md`。
 
-- 吸い出し: cdrdao (主候補) + Aaru/Redumper (任意の代替)
+- 吸い出し: cdrdao (初期主候補) + Aaru/Redumper (任意の代替)
 - イメージ解析: opticaldiscs (MIT, 現行版)
 - CHD: libchdman-rs (BSD-3, 現行版) + 公式 chdman での相互運用検証
 - ドライブ列挙: 自前 sysfs / opticaldiscs `drives`
 - MCP: `rmcp` (Apache-2.0) を実装時に採用判断
 - libcdio: 具体的な不足が確認されるまで直接リンクしない
 
-いずれも Owner 未承認の提案である。
+OD-004, OD-006, OD-010 として Owner が承認済み。承認は実媒体での適合性確認を意味しない。
+
+## 11. CR-05: ライセンス構成要素の分離管理
+
+OpenDumper 本体のライセンスと、配布物に含まれる第三者要素の義務を分けて管理する。
+
+| 構成要素 | 例 | ライセンス | 配布形態 | 管理上の扱い |
+| --- | --- | --- | --- | --- |
+| OpenDumper 本体 | `opendumper` バイナリ | **MIT** (Owner 裁定 OD-001) | ソース/バイナリ | `LICENSE` を維持。著作権表示 |
+| Rust 依存ライブラリ | clap, serde, thiserror, libchdman-rs | MIT/Apache-2.0/BSD-3 等 | 静的リンク | `Cargo.lock` と `cargo deny`。通知を `THIRD-PARTY-NOTICES` に集約 (将来) |
+| ネイティブ依存 | MAME CHD コア (libchdman 経由) | BSD-3-Clause (現行版) | 静的リンク | vendored 元の著作権表示を保持 |
+| vendored コード | `mame-chd-src/` (libchdman の crate 内) | BSD-3-Clause | ソースに含まれる | 改変時は元の表示と条件を維持 |
+| 外部実行プログラム | cdrdao, Redumper, Aaru, chdman | GPL-2.0 / GPL-3.0 等 | **当面非同梱** | 呼び出すのみ。同梱は別裁定 |
+| ポータブル配布パッケージ | 将来の tar.gz | 構成全体で評価 | 配布物 | 同梱物のライセンス通知を必須とする |
+| 改変した第三者コード | Upstream patch 等 | 元ライセンス | ソース/バイナリ | 元の条件と表示を維持し、変更を記録 |
+
+### 11.1 GPL の版と互換性
+
+- **GPL-2.0-only** と **GPL-3.0** は同一ではなく、単純に混在できない。
+  cdrdao は GPL-2.0、Aaru/Redumper/libcdio は GPL-3.0。
+- GPL-2.0-or-later は GPL-3.0 の条件を選べるが、GPL-2.0-only はそうではない。
+- LGPL はリンク方法・再リンク可能性・通知などの追加条件を持つ。
+- AGPL-3.0 はネットワーク越しの利用にソース提供条件を加える。MCP サーバー化では特に注意する。
+
+### 11.2 単純集合配布と結合著作物
+
+- 別々のプログラムを同一媒体に集めただけ (mere aggregation) と、
+  一つのプログラムにリンク・統合した結合著作物は区別される。
+- リンク、FFI、共有メモリ、密接なデータ交換は結合著作物と評価され得る。
+- 外部プロセス起動は独立プログラムと説明できる場合があるが、
+  **分離すれば GPL 義務が消滅するとは仮定しない**。同梱・改変・通信方法を含めて評価する。
+- これは法的判断であり、確定事項として記述しない。必要なら専門家確認を行う。
+
+### 11.3 本体 MIT の結論
+
+- OpenDumper 本体は MIT を維持する (OD-001)。
+- 配布物に GPL プログラムを同梱しない限り、本体の MIT ライセンスは変更しない。
+- GPL ツールを同梱する場合は、その配布物全体の条件を別途評価し、Owner の承認を要する。
+- MIT コードを GPL プロジェクトに取り込むことは可能だが、その逆は配布物全体のライセンス変更を伴う。
+

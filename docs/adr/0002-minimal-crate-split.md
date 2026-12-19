@@ -1,6 +1,6 @@
 # ADR-0002: Four crates for Phase 0
 
-- Status: Proposed (Owner decision OD-009)
+- Status: Accepted (Owner decision OD-009)
 - Date: 2026-12-19
 
 ## Context

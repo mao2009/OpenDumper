@@ -5,7 +5,7 @@ linked Issue are preferred over large speculative ones.
 
 ## Development environment
 
-- Linux (primary), Rust 1.88+ (MSRV proposal), Git.
+- Linux (primary), Rust 1.88+ (MSRV, Owner-confirmed), Rust Edition 2024, Git.
 - Optional external tools (cdrdao, chdman, redumper) are never required to
   build or test the project; they are used only by explicit integration tests
   or user-invoked operations.

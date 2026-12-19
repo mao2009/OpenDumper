@@ -1,6 +1,6 @@
 # ADR-0010: Hybrid backend strategy
 
-- Status: Proposed (Owner decision OD-004, OD-006)
+- Status: Accepted (Owner decisions OD-004, OD-006)
 - Date: 2026-12-19
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR-0005: Phase 0 dependency baseline
 
-- Status: Proposed (Owner decision OD-010)
+- Status: Accepted (Owner decision OD-010)
 - Date: 2026-12-19
 
 ## Context

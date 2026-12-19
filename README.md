@@ -42,7 +42,7 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 
 ## Build
 
-Requires Rust 1.88 or newer (MSRV proposal) and Linux for the platform backend.
+Requires Rust 1.88 or newer (MSRV, Owner-confirmed) with Rust Edition 2024, and Linux for the platform backend.
 
 ```sh
 cargo build --workspace

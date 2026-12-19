@@ -23,6 +23,28 @@
 - MERGE_BLOCKER が 0 または明示されている。
 - Owner 未承認のマージがない。
 
+## Real-media track (Phase 1〜2 と並行、早期実施)
+
+実媒体のバックエンド選定 PoC は Phase 4 まで延期しない (CR-07, Issue #4)。
+Owner の個別許可が得られた範囲で、Phase 1 の基盤整備と並行して実施する。
+
+優先検証対象:
+
+- PC Engine CD-ROM² / Super CD-ROM²
+- PlayStation CD-ROM
+- Mixed Mode CD、Audio Track
+- INDEX 00 / INDEX 01、pregap
+- 2352 バイト生セクタ、サブチャンネル
+- 音声オフセット、C2 エラー情報
+- 複数回読み取りの一致
+- ドライブ互換性
+- 中断・異常終了時の挙動
+
+比較対象: cdrdao、Redumper、Aaru (すべて必須ではない)。
+対応ドライブ、環境、保守負担、取得情報、保存品質を比較し、実測で採用範囲を決める。
+
+許可・媒体がない間は `BLOCKED_OWNER_PERMISSION` と明記し、未検証を検証済みにしない。
+
 ## Phase 1: 共通基盤
 
 - Application API の拡張
@@ -35,6 +57,21 @@
 - パス・上書き防止・排他制御
 
 完了条件: CLI と MCP が同じユースケースを呼び、仮想テストで一致する。
+
+Phase 1 の実装 Issue:
+
+| Issue | 内容 |
+| --- | --- |
+| #5 | Application API 基盤 |
+| #6 | バックエンド能力モデル |
+| #7 | Mock backend / SCSI replay |
+| #8 | 安全な外部プロセス管理 |
+| #9 | ジョブ管理・キャンセル |
+| #10 | CLI 共通基盤 |
+| #11 | MCP stdio skeleton |
+| #12 | 構造化診断 |
+| #4 | 実媒体バックエンド評価 PoC (早期・並行) |
+| #13 | 公式 chdman 相互運用検証 |
 
 ## Phase 2: 既存吸い出しバックエンド統合
 
@@ -59,7 +96,7 @@
 
 完了条件: 往復テスト、DAT 不一致の正しい報告、部分一致を `VERIFIED` にしない。
 
-## Phase 4: 実媒体・ドライブ互換性検証
+## Phase 4: 実媒体・ドライブ互換性の拡大検証
 
 - PC Engine CD-ROM²
 - PlayStation CD-ROM
@@ -119,7 +156,9 @@
 | P2-04 | BIN/CUE 出力 | P2-03 |
 | P3-01 | CHD 出力 | P2-04 |
 | P3-02 | DAT 照合・品質レポート | P2-04 |
-| P4-01 | PC Engine 実機検証 | P3 |
-| P4-02 | PS1 実機検証 | P3 |
+| P2-05 | 実媒体バックエンド選定 PoC (早期) | Issue #4、Owner 許可 |
+| P2-06 | 公式 chdman 相互運用検証 | P3-01 |
+| P4-01 | PC Engine 実機検証 (拡大) | P2-05, P3 |
+| P4-02 | PS1 実機検証 (拡大) | P2-05, P3 |
 
 Issue は Owner の運用規則に従い、1 Issue 1 ブランチで扱う。

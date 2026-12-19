@@ -1,6 +1,6 @@
 # ADR-0007: Evidence-based quality states
 
-- Status: Proposed (Owner decision OD-012)
+- Status: Accepted (Owner decision OD-012)
 - Date: 2026-12-19
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR-0008: Pin the Owner's analyzers by full commit SHA
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 
 ## Context
