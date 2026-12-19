@@ -127,10 +127,13 @@ fn probe_version(
         .arg("-h");
     let limits = ProcessLimits::new(VERSION_PROBE_TIMEOUT, 64 * 1024)?;
     let output = runner.run(&spec, limits, &CancelToken::new())?;
-    if !output.is_success() {
+    // `cdrdao read-cd -h` prints to stderr and exits 1 on cdrdao 1.2.4.
+    // A help probe is not a dump, so a non-zero exit is accepted, but a
+    // timed-out, cancelled or truncated probe is not.
+    if output.timed_out() || output.cancelled() {
         return Err(OpenDumperError::new(
             ErrorCode::Unsupported,
-            "cdrdao version probe did not succeed",
+            "cdrdao version probe was interrupted",
         ));
     }
     if output.output_truncated() {
@@ -264,55 +267,53 @@ fn validate_artifact(
     let base = fs::canonicalize(toc_path.parent().unwrap_or_else(|| Path::new(".")))?;
     let expected_data = fs::canonicalize(expected_data)?;
     let mut track_count = 0_usize;
-    let mut data_bytes = 0_u64;
-    let mut data_files = Vec::new();
+    let mut references = 0_usize;
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with("TRACK ") {
             track_count += 1;
         }
-        if let Some(rest) = line.strip_prefix("DATAFILE ") {
-            let rest = rest.trim_start();
-            let Some(rest) = rest.strip_prefix('"') else {
-                return Err(invalid("TOC DATAFILE is not quoted"));
-            };
-            let Some(end) = rest.find('"') else {
-                return Err(invalid("TOC DATAFILE is not terminated"));
-            };
-            let name = Path::new(&rest[..end]);
-            if name.is_absolute() {
-                return Err(invalid("TOC DATAFILE must be relative"));
-            }
-            if name
-                .components()
-                .any(|component| matches!(component, std::path::Component::ParentDir))
-            {
-                return Err(invalid("TOC DATAFILE must not contain '..'"));
-            }
-            let path = fs::canonicalize(base.join(name))?;
-            if !path.starts_with(&base) {
-                return Err(invalid("TOC DATAFILE escapes the work directory"));
-            }
-            let metadata = fs::metadata(&path)?;
-            if !metadata.is_file() {
-                return Err(invalid("TOC references a non-file data path"));
-            }
-            data_bytes = data_bytes
-                .checked_add(metadata.len())
-                .ok_or_else(|| invalid("TOC data size overflows"))?;
-            data_files.push(path);
+        // cdrdao emits FILE for audio and DATAFILE for data tracks, often
+        // repeating the same image with byte offsets.
+        let Some(rest) = line
+            .strip_prefix("DATAFILE ")
+            .or_else(|| line.strip_prefix("FILE "))
+        else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let Some(rest) = rest.strip_prefix('"') else {
+            return Err(invalid("TOC data reference is not quoted"));
+        };
+        let Some(end) = rest.find('"') else {
+            return Err(invalid("TOC data reference is not terminated"));
+        };
+        let name = Path::new(&rest[..end]);
+        if name.is_absolute() {
+            return Err(invalid("TOC data reference must be relative"));
         }
+        if name
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(invalid("TOC data reference must not contain '..'"));
+        }
+        let path = fs::canonicalize(base.join(name))?;
+        if !path.starts_with(&base) {
+            return Err(invalid("TOC data reference escapes the work directory"));
+        }
+        if path != expected_data {
+            return Err(invalid("TOC references an unexpected data file"));
+        }
+        references += 1;
     }
     if track_count == 0 {
         return Err(invalid("TOC contains no tracks"));
     }
-    if data_files.len() != 1 {
-        return Err(invalid("TOC must reference exactly one data file"));
+    if references == 0 {
+        return Err(invalid("TOC references no data file"));
     }
-    let data_path = data_files.remove(0);
-    if data_path != expected_data {
-        return Err(invalid("TOC references an unexpected data file"));
-    }
+    let data_bytes = fs::metadata(&expected_data)?.len();
     if data_bytes == 0 {
         return Err(invalid("TOC data file is empty"));
     }
@@ -326,7 +327,7 @@ fn validate_artifact(
     if data_bytes < minimum {
         return Err(invalid("data is too small for the number of tracks"));
     }
-    Ok((track_count, data_bytes, data_path))
+    Ok((track_count, data_bytes, expected_data))
 }
 
 fn sha256(path: &Path) -> Result<String, OpenDumperError> {
@@ -407,10 +408,12 @@ mod tests {
         args: PathBuf,
         absolute_data: PathBuf,
         misaligned: PathBuf,
+        multi_reference: PathBuf,
     }
 
     /// Create all fake executables once, before any test can spawn them.
     /// Writing an executable while another thread forks can cause ETXTBSY.
+    #[allow(clippy::too_many_lines)] // One place that writes all fake executables before any spawn.
     fn fixtures() -> &'static Fixtures {
         static FIXTURES: OnceLock<Fixtures> = OnceLock::new();
         FIXTURES.get_or_init(|| {
@@ -419,8 +422,8 @@ mod tests {
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("fixtures dir");
             let version = r#"if [ "$1" = "read-cd" ] && [ "$2" = "-h" ]; then
-  echo "Cdrdao version 1.2.3 - (C) test"
-  exit 0
+  echo "Cdrdao version 1.2.3 - (C) test" >&2
+  exit 1
 fi
 "#;
             let success = format!(
@@ -444,9 +447,29 @@ exit 0"#
             let empty = format!("{version}exit 0");
             let missing_data = format!(
                 "{version}{}",
-                r#"toc=""
-for a in "$@"; do toc="$a"; done
+                r#"data=""; toc=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--datafile" ]; then data="$a"; fi
+  prev="$a"; toc="$a"
+done
+dd if=/dev/zero of="$data" bs=2352 count=1 2>/dev/null
 printf 'TRACK MODE1_RAW\nDATAFILE "missing.bin" 0\n' > "$toc"
+exit 0"#
+            );
+            let multi_reference = format!(
+                "{version}{}",
+                r#"data=""; toc=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--datafile" ]; then data="$a"; fi
+  prev="$a"; toc="$a"
+done
+dd if=/dev/zero of="$data" bs=2352 count=2 2>/dev/null
+{
+  echo "TRACK AUDIO"
+  echo "FILE \"$(basename "$data")\" 0 00:00:01"
+  echo "TRACK MODE1_RAW"
+  echo "DATAFILE \"$(basename "$data")\" #2352 00:00:01"
+} > "$toc"
 exit 0"#
             );
             let args = format!(
@@ -504,6 +527,7 @@ exit 0"#
                 args: write("args", &args),
                 absolute_data: write("absolute_data", &absolute_data),
                 misaligned: write("misaligned", &misaligned),
+                multi_reference: write("multi_reference", &multi_reference),
             }
         })
     }
@@ -574,6 +598,14 @@ exit 0"#
         let error = result.expect_err("must fail");
         assert_eq!(error.code(), ErrorCode::Io);
         assert!(!scratch.path().join("out").exists());
+    }
+
+    #[test]
+    fn repeated_references_to_the_same_image_are_accepted() {
+        let (_scratch, result, _) = run_dump(&fixtures().multi_reference, "multi-reference");
+        let result = result.expect("dump");
+        assert_eq!(result.track_count, 2);
+        assert_eq!(result.data_bytes, 4704);
     }
 
     #[test]

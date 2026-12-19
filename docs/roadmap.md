@@ -143,6 +143,10 @@ Owner 指定後に実施する。
 比較対象: cdrdao (主)、Redumper、Aaru (任意)。
 許可がない間は `BLOCKED_OWNER_PERMISSION` と明記し、未検証を成功として扱わない。
 
+2026-12-19: 基本 cdrdao 吸い出しは実媒体で成功し、2 回の読み取りが一致した
+(媒体種別 UNKNOWN、`READ_COMPLETE` / `REAL_MEDIA_VERIFIED` は基本機能のみ)。
+C2・オフセット・Redump 照合・バックエンド比較・プラットフォーム識別は未実施。
+
 ## 7. Issue と優先度の対応
 
 | 優先度 | Issue | 扱い |

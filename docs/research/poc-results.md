@@ -25,7 +25,24 @@ PoC は採用可否を判断するためのものであり、正式実装では�
 
 ## POC-01 / POC-02 / POC-03: 実媒体吸い出しと比較
 
-**未実施。** 実媒体へのアクセスは Owner の許可が必要 (OQ-HW-001, OQ-DRIVE-001)。実機検証の許可依頼は Issue #4 に記録した。
+**基本吸い出しは実媒体で成功 (2026-12-19)。プラットフォーム固有の検証と Aaru 比較は未実施。**
+
+Owner 承認 (Issue #4) のもと、`/dev/sr0` (hp HLDS DVDRW GUD1N, LD04) と cdrdao 1.2.4 で
+OpenDumper CLI の `dump --format bin-toc` を実行した。
+
+- 媒体: Mixed Mode CD (5 tracks: AUDIO, MODE1_RAW, AUDIO, AUDIO, MODE1_RAW)。
+  タイトル・プラットフォームは **UNKNOWN**。PC Engine / PS1 のどちらと断定しない。
+- 出力: `$HOME/dumps/opendumper-validation/run3-*` と `run4-*`。
+- BIN: 505,807,008 bytes (215,054 sectors x 2352、整列済み)。
+- SHA-256: `8c444f38a7c2686f755803bddb78be340f81605754fae1ececf29d79985d25a2`
+- 2 回の独立した吸い出しで BIN の SHA-256・サイズ・TOC が一致。
+- TOC: 5 tracks、`disc.bin` への複数参照 (FILE/DATAFILE) とオフセットを含む。
+  最終データ参照の終端は BIN サイズと一致。
+- 品質: `READ_COMPLETE`。`REAL_MEDIA_VERIFIED` は「実媒体で基本機能が動作した」の意味に限定し、
+  データの真正性の保証 (`VERIFIED`) には使わない。
+- 未実施: C2、音声オフセット補正、Redump 照合、Aaru/Redumper 比較、プラットフォーム識別。
+
+実媒体検証で発見した cdrdao 互換性の不具合は Issue #21 で修正した。
 許可なくドライブから媒体を読まない。
 
 実施可能になった時に確認すること:
