@@ -133,6 +133,27 @@ CLI/MCP -> Application API (DumpUseCase)
 バックエンド固有の引数解釈や OS 固有処理はこの層に置かない。
 能力モデルは Issue #6、外部プロセス管理は Issue #8、ジョブ管理は Issue #9 で追加する。
 
+### 4.3b 能力モデル (Issue #6)
+
+`opendumper-app::capability` は、以下を **別の型** として扱う。
+
+| 区分 | 型 | 意味 |
+| --- | --- | --- |
+| A バックエンド能力 | `BackendCapabilities` | 外部ツール自体が提供する機能 |
+| B ドライブ能力 | `DriveCapabilities` | 使用する光学ドライブ依存の機能 |
+| C 媒体特性 | `MediaCharacteristics` | TOC から確認できた構造。index/pregap/subchannel は取得できるまで `Unknown` |
+| D 実行環境 | `EnvironmentCapabilities` | ツールの有無・版、デバイスアクセス、権限 |
+| E 実測結果 | `ObservedCapability` | 特定環境で実際に得られた結果 |
+
+- 支持状態は `Supported` / `Unsupported` / `Unknown` / `Conditional`。
+- 根拠は公式文書・ソース・ビルド・合成データ・実媒体を区別する。
+- `Supported` は根拠を必須とし、`Unknown` / `Conditional` を対応済みとして扱わない。
+- `assess()` は必須能力に不足・未確認・条件付きがあれば不成立とする。
+- 能力情報は `JobState` や `QualityState` を昇格させない。品質は別途、実測と検証で決める。
+
+能力の宣言は、特定のドライブ・媒体・環境での成功を意味しない。
+過剰な型分割を避け、現在の対象 CD 媒体と Phase 1 の利用先に必要な範囲に限定する。
+
 ### 4.4 外部プロセス管理
 
 外部バックエンドを呼ぶ場合は以下を必須とする。
