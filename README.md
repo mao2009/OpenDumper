@@ -36,6 +36,7 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 | CLI `doctor` / `drives` | implemented |
 | Job state and preservation quality models | implemented (provisional) |
 | CLI dump/verify/convert/MCP operations | `NOT_IMPLEMENTED` stubs |
+| External process safety layer | implemented (Linux) |
 | Backend integration (cdrdao/Aaru/Redumper) | not started |
 | MCP server | not started |
 | GUI | not decided, not started |
