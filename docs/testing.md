@@ -24,6 +24,8 @@ CI で通るのは仮想・単体のみ。実機の結果を CI の成功から�
 - `opendumper-core`: トラック/TOC の不変条件、媒体分類、品質状態、エラーコード。
 - `opendumper-app`: Fake `DriveEnumerator` による doctor の成功・失敗、未実装エラー。
 - `opendumper-platform-linux`: 列挙の非クラッシュ、sysfs 欠落時に `None` を返すこと。
+- `opendumper-cli`: 統合テスト (`tests/cli.rs`)。JSON が常に 1 文書であること、
+  終了コード 0/2/3、stdout/stderr の分離、未実装コマンドが成功を主張しないこと。
 
 実行:
 

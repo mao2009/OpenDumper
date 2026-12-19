@@ -125,7 +125,15 @@ CI ではイベントの base SHA を渡す。初回 push や force push で bas
 | architecture-analyzer-rs | PASS | 違反 0。診断 5 件はすべて `UNRESOLVED` (cfg-gated なテストモジュール等)。未解析範囲は PASS の証明ではない |
 | documentation-analyzer-rs | PASS_WORKTREE_ONLY | base に契約が存在しない初回導入のため trusted-contract 検証は未実施。PASS ではない |
 | knowledge-base-rs | PASS | 違反 0、診断 0 |
-| quality-scope-analyzer-rs | PASS | HEAD `042a65ba97026130115c180405dfcb4401cae561`、base `0d048598...`。変更 69 ファイル / 追加 5809 行で予算内 |
+| quality-scope-analyzer-rs | PASS | HEAD `ddc3462a4ffa0251062e306332891b46c565139c`、base `0d048598...`。変更 70 ファイル / 追加 5953 行で予算内 |
+
+解析結果は実行時 HEAD に紐づく。この記録を更新するコミット自体が次の HEAD になるため、
+更新後の最終 HEAD での結果は PR コメントにも記録する。`target/` は git 管理外であり、
+恒久的な証跡は本文書と PR コメントに残す。
+
+`quality-scope.toml` の `approval` / `convergence.require_approval` は、Owner のマージ承認の
+代替ではない。Phase 0 では `converge` を使わず `check` のみを実行するため `false` とし、
+マージ承認は PR レビューで別途行う。
 
 レポートは `target/analyzer-reports/summary.tsv` / `summary.json` に保存される。
 未実行のアナライザーを PASS と書かない。

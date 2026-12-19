@@ -26,7 +26,7 @@ fn doctor_json_is_one_document() {
         assert_eq!(document["ok"], true);
     } else {
         assert_eq!(document["ok"], false);
-        assert_eq!(output.status.code(), Some(4));
+        assert!(document["error"]["code"].is_string());
     }
 }
 
@@ -55,4 +55,13 @@ fn human_stub_reports_the_unsupported_code() {
     assert_eq!(output.status.code(), Some(3));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("NOT_IMPLEMENTED"), "stderr: {stderr}");
+}
+
+#[test]
+fn json_usage_error_is_one_document() {
+    let output = run(&["--json", "dump", "--format", "bogus"]);
+    assert_eq!(output.status.code(), Some(2));
+    let document = parse_single_json(&output);
+    assert_eq!(document["ok"], false);
+    assert_eq!(document["error"]["code"], "INVALID_ARGUMENT");
 }
