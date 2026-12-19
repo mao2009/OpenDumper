@@ -1,5 +1,6 @@
 //! Environment diagnostics shared by CLI and MCP.
 
+use opendumper_core::ErrorCode;
 use serde::{Deserialize, Serialize};
 
 /// Result of one diagnostic check.
@@ -25,17 +26,28 @@ pub struct Check {
     pub status: CheckStatus,
     /// Human-readable detail. Never contains fabricated device data.
     pub detail: String,
+    /// Structured cause when the check failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<ErrorCode>,
 }
 
 impl Check {
-    /// Build a check.
+    /// Build a check without a structured cause.
     #[must_use]
     pub fn new(id: impl Into<String>, status: CheckStatus, detail: impl Into<String>) -> Self {
         Self {
             id: id.into(),
             status,
             detail: detail.into(),
+            code: None,
         }
+    }
+
+    /// Attach the structured error code that caused a failure.
+    #[must_use]
+    pub fn with_code(mut self, code: ErrorCode) -> Self {
+        self.code = Some(code);
+        self
     }
 }
 

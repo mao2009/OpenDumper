@@ -635,7 +635,7 @@ classify_quality_json() {
             if [[ "$code" -eq 0 ]]; then status="PASS"; kind="pass"; else classify_error inconsistent-exit; fi
             ;;
         CONVERGENCE_ELIGIBLE | APPROVAL_SATISFIED)
-            status="PASS"; kind="pass"
+            if [[ "$code" -eq 0 ]]; then status="PASS"; kind="pass"; else classify_error inconsistent-exit; fi
             ;;
         SCOPE_VIOLATION | EVIDENCE_MISSING | EVIDENCE_STALE | ACCEPTANCE_FAILED)
             status="VIOLATION"; kind="violation"

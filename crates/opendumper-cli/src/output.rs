@@ -22,6 +22,8 @@ struct Failure<'a> {
     schema_version: u32,
     ok: bool,
     error: ErrorBody<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -50,6 +52,19 @@ pub fn success_json<T: Serialize>(data: &T) -> Result<String, serde_json::Error>
 ///
 /// Returns an error when serialization fails (it should not for these types).
 pub fn error_json(error: &OpenDumperError) -> Result<String, serde_json::Error> {
+    error_json_with_data::<()>(error, None)
+}
+
+/// Render a structured error together with the partial result that explains
+/// it (for example an unhealthy doctor report) as a single JSON document.
+///
+/// # Errors
+///
+/// Returns an error when serialization fails.
+pub fn error_json_with_data<T: Serialize>(
+    error: &OpenDumperError,
+    data: Option<&T>,
+) -> Result<String, serde_json::Error> {
     serde_json::to_string_pretty(&Failure {
         schema_version: SCHEMA_VERSION,
         ok: false,
@@ -58,6 +73,7 @@ pub fn error_json(error: &OpenDumperError) -> Result<String, serde_json::Error> 
             message: error.message(),
             context: error.context(),
         },
+        data: data.map(serde_json::to_value).transpose()?,
     })
 }
 
@@ -92,7 +108,7 @@ pub fn drives_human(drives: &[DriveInfo]) {
     }
 }
 
-/// Human text for a recognised but unimplemented operation.
-pub fn not_implemented_human(error: &OpenDumperError) {
+/// Human text for an error.
+pub fn error_human(error: &OpenDumperError) {
     eprintln!("{}: {}", error.code().as_str(), error.message());
 }

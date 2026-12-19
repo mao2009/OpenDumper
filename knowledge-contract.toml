@@ -33,9 +33,6 @@ description = "Undetermined matter"
 required_fields = ["summary"]
 explain_fields = ["open_questions"]
 
-[kinds.impl]
-description = "Implementation pointer"
-required_fields = ["summary"]
 
 [kinds.fact]
 description = "Verified environment or research fact with its evidence status"

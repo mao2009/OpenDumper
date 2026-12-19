@@ -1,7 +1,7 @@
 //! Read-quality model.
 //!
 //! The state names are **provisional** until the Owner confirms the definitions
-//! in `docs/open-questions.md` (OQ-QUALITY-001). They already encode the core
+//! in `docs/open-questions.md` (OD-012). They already encode the core
 //! rule: a read is never called verified merely because it succeeded twice.
 
 use serde::{Deserialize, Serialize};

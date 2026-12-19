@@ -33,7 +33,8 @@ impl<D: DriveEnumerator> AppService<D> {
                 "drive-enumeration",
                 CheckStatus::Fail,
                 format!("{}: {}", error.code().as_str(), error.message()),
-            ),
+            )
+            .with_code(error.code()),
         };
         DoctorReport {
             version: self.version.to_string(),

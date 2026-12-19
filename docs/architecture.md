@@ -57,6 +57,9 @@ core  <-  app  <-  platform-linux
 - 循環依存
 
 これは `architecture.contract.json` で機械的に検証する。
+契約の interface レイヤーにはパッケージ名 `opendumper-cli` と、そのバイナリターゲット名
+`opendumper` の両方を列挙する。アナライザーはターゲット名でモジュールを解決するため、
+ターゲット名を省略すると未分類になる。
 
 ### クレートを増やす条件
 
@@ -117,7 +120,7 @@ CLI/MCP -> Application API (DumpUseCase)
 
 `opendumper-core::quality` に状態と根拠を置く。
 `VERIFIED` は媒体全体の外部参照一致を要求し、`CONSISTENT` は外部参照なしの相互一致に留める。
-判定条件は OQ-QUALITY-001 で確定する。
+判定条件は OD-012 で確定する。
 
 ## 7. エラーと終了コード
 
@@ -148,11 +151,11 @@ MCP は Application API のアダプタであり、Core やデバイスへ直接
 
 ## 10. 未決事項
 
-- Workspace 構成の正式承認 (OQ-ARCH-001)
-- MCP transport (OQ-MCP-001)
-- 初期吸い出しバックエンド (OQ-ENGINE-001)
-- CHD 実装方式 (OQ-FORMAT-001)
-- 品質状態の正式定義 (OQ-QUALITY-001)
-- プラットフォームクレート分割の時期 (OQ-ARCH-002)
+- Workspace 構成の正式承認 (OD-009)
+- MCP transport (OD-008)
+- 初期吸い出しバックエンド (OD-004)
+- CHD 実装方式 (OD-006)
+- 品質状態の正式定義 (OD-012)
+- プラットフォームクレート分割の時期 (OD-009)
 
 一覧は `docs/open-questions.md`。

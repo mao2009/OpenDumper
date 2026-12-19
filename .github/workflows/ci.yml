@@ -35,6 +35,18 @@ jobs:
       - name: Build
         run: cargo build --workspace --locked
 
+  msrv:
+    name: MSRV (1.88, proposed)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.88"
+      - uses: Swatinem/rust-cache@v2
+      - name: Check on the minimum supported Rust version
+        run: cargo +1.88 check --workspace --locked
+
   deny:
     name: cargo deny (licenses, bans, sources)
     runs-on: ubuntu-24.04

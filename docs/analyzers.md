@@ -122,10 +122,10 @@ CI ではイベントの base SHA を渡す。初回 push や force push で bas
 
 | ツール | 状態 | 備考 |
 | --- | --- | --- |
-| architecture-analyzer-rs | PASS | 依存方向・banned API・unsafe 違反なし |
+| architecture-analyzer-rs | PASS | 違反 0。診断 5 件はすべて `UNRESOLVED` (cfg-gated なテストモジュール等)。未解析範囲は PASS の証明ではない |
 | documentation-analyzer-rs | PASS_WORKTREE_ONLY | base に契約が存在しない初回導入のため trusted-contract 検証は未実施。PASS ではない |
-| knowledge-base-rs | PASS | 知識エントリ整合性違反なし |
-| quality-scope-analyzer-rs | PASS | コミット後の差分で再実行する |
+| knowledge-base-rs | PASS | 違反 0、診断 0 |
+| quality-scope-analyzer-rs | PASS | HEAD `042a65ba97026130115c180405dfcb4401cae561`、base `0d048598...`。変更 69 ファイル / 追加 5809 行で予算内 |
 
 レポートは `target/analyzer-reports/summary.tsv` / `summary.json` に保存される。
 未実行のアナライザーを PASS と書かない。

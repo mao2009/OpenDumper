@@ -33,70 +33,89 @@ fn format_name(format: ImageFormat) -> &'static str {
     }
 }
 
-fn dump_stub(args: &DumpArgs) -> Result<(), OpenDumperError> {
+fn dump_stub(args: &DumpArgs) -> Result<i32, OpenDumperError> {
     let service = AppService::new(LinuxDriveEnumerator, env!("CARGO_PKG_VERSION"));
-    service.not_implemented(&format!("dump --format {}", format_name(args.format)))
+    service.not_implemented(&format!("dump --format {}", format_name(args.format)))?;
+    Ok(0)
 }
 
-/// Run one CLI invocation.
+fn internal(error: &serde_json::Error) -> OpenDumperError {
+    OpenDumperError::new(ErrorCode::Internal, error.to_string())
+}
+
+/// Run one CLI invocation and return the process exit code.
+///
+/// Output is fully rendered here so that a command can report a non-zero exit
+/// code with exactly one machine-readable document. Errors that were not
+/// rendered are printed by `main`.
 ///
 /// # Errors
 ///
-/// Returns the structured error of the failed operation.
-pub fn run(cli: &Cli) -> Result<(), OpenDumperError> {
+/// Returns the structured error of an operation that has no rendered output.
+pub fn run(cli: &Cli) -> Result<i32, OpenDumperError> {
     let service = AppService::new(LinuxDriveEnumerator, env!("CARGO_PKG_VERSION"));
     match &cli.command {
         Command::Doctor => {
             let report = service.doctor();
+            let failure = report
+                .checks
+                .iter()
+                .find(|check| check.status == CheckStatus::Fail);
             if cli.json {
-                println!(
-                    "{}",
-                    output::success_json(&report).map_err(|error| OpenDumperError::new(
-                        ErrorCode::Internal,
-                        error.to_string()
-                    ))?
-                );
+                match failure {
+                    Some(check) => {
+                        let error = OpenDumperError::new(
+                            check.code.unwrap_or(ErrorCode::DeviceUnavailable),
+                            format!("environment check failed: {}", check.id),
+                        );
+                        println!(
+                            "{}",
+                            output::error_json_with_data(&error, Some(&report))
+                                .map_err(|error| internal(&error))?
+                        );
+                        return Ok(exit_code(&error));
+                    }
+                    None => {
+                        println!(
+                            "{}",
+                            output::success_json(&report).map_err(|error| internal(&error))?
+                        );
+                    }
+                }
             } else {
                 output::doctor_human(&report);
             }
-            if report
-                .checks
-                .iter()
-                .any(|check| check.status == CheckStatus::Fail)
-            {
-                return Err(OpenDumperError::new(
-                    ErrorCode::DeviceUnavailable,
-                    "one or more environment checks failed",
-                ));
+            match failure {
+                Some(check) => Ok(exit_code(&OpenDumperError::new(
+                    check.code.unwrap_or(ErrorCode::DeviceUnavailable),
+                    "environment check failed",
+                ))),
+                None => Ok(0),
             }
-            Ok(())
         }
         Command::Drives => {
             let drives = service.drives()?;
             if cli.json {
                 println!(
                     "{}",
-                    output::success_json(&drives).map_err(|error| OpenDumperError::new(
-                        ErrorCode::Internal,
-                        error.to_string()
-                    ))?
+                    output::success_json(&drives).map_err(|error| internal(&error))?
                 );
             } else {
                 output::drives_human(&drives);
             }
-            Ok(())
+            Ok(0)
         }
         Command::Dump(args) => dump_stub(args),
-        Command::Inspect(_) => service.not_implemented("inspect"),
-        Command::Identify(_) => service.not_implemented("identify"),
-        Command::Plan(_) => service.not_implemented("plan"),
-        Command::Status(_) => service.not_implemented("status"),
-        Command::Cancel(_) => service.not_implemented("cancel"),
-        Command::Resume(_) => service.not_implemented("resume"),
-        Command::Verify(_) => service.not_implemented("verify"),
-        Command::Compare(_) => service.not_implemented("compare"),
-        Command::Convert(_) => service.not_implemented("convert"),
-        Command::Report(_) => service.not_implemented("report"),
-        Command::Mcp(_) => service.not_implemented("mcp serve"),
+        Command::Inspect(_) => service.not_implemented("inspect").map(|()| 0),
+        Command::Identify(_) => service.not_implemented("identify").map(|()| 0),
+        Command::Plan(_) => service.not_implemented("plan").map(|()| 0),
+        Command::Status(_) => service.not_implemented("status").map(|()| 0),
+        Command::Cancel(_) => service.not_implemented("cancel").map(|()| 0),
+        Command::Resume(_) => service.not_implemented("resume").map(|()| 0),
+        Command::Verify(_) => service.not_implemented("verify").map(|()| 0),
+        Command::Compare(_) => service.not_implemented("compare").map(|()| 0),
+        Command::Convert(_) => service.not_implemented("convert").map(|()| 0),
+        Command::Report(_) => service.not_implemented("report").map(|()| 0),
+        Command::Mcp(_) => service.not_implemented("mcp serve").map(|()| 0),
     }
 }

@@ -148,7 +148,15 @@ impl Toc {
                     "tracks must not overlap and must be ordered by address",
                 ));
             }
-            previous_end = track.start_lba() + i64::from(track.length_sectors());
+            previous_end = track
+                .start_lba()
+                .checked_add(i64::from(track.length_sectors()))
+                .ok_or_else(|| {
+                    OpenDumperError::new(
+                        ErrorCode::InvalidArgument,
+                        "track address range overflows",
+                    )
+                })?;
             previous_number = track.number();
         }
         if previous_end > lead_out_lba {
@@ -210,6 +218,12 @@ mod tests {
     #[test]
     fn rejects_overlapping_tracks() {
         let result = Toc::new(vec![track(1, 0, 10), track(2, 5, 10)], 100);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn rejects_overflowing_track_range() {
+        let result = Toc::new(vec![track(1, i64::MAX, 1)], i64::MAX);
         assert!(result.is_err());
     }
 

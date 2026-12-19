@@ -29,6 +29,8 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Workspace path dependencies are intentionally unversioned during development.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

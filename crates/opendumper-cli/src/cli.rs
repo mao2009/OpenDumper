@@ -4,6 +4,8 @@
 //! only as design stubs fail with `NOT_IMPLEMENTED`; they never pretend to
 //! have done work.
 
+use std::path::PathBuf;
+
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// Output format of an image written by `dump` or `convert`.
@@ -70,7 +72,7 @@ pub enum Command {
 pub struct InspectArgs {
     /// Device path, for example /dev/sr0.
     #[arg(long, default_value = "/dev/sr0")]
-    pub drive: String,
+    pub drive: PathBuf,
 }
 
 /// Arguments selecting a media source.
@@ -78,7 +80,7 @@ pub struct InspectArgs {
 pub struct SourceArgs {
     /// Drive device path or image file.
     #[arg(long, default_value = "/dev/sr0")]
-    pub source: String,
+    pub source: PathBuf,
 }
 
 /// Arguments for a dry-run plan.
@@ -86,7 +88,7 @@ pub struct SourceArgs {
 pub struct PlanArgs {
     /// Drive device path.
     #[arg(long, default_value = "/dev/sr0")]
-    pub drive: String,
+    pub drive: PathBuf,
 }
 
 /// Arguments for a dump.
@@ -94,13 +96,13 @@ pub struct PlanArgs {
 pub struct DumpArgs {
     /// Drive device path.
     #[arg(long, default_value = "/dev/sr0")]
-    pub drive: String,
+    pub drive: PathBuf,
     /// Image format(s) to write. May be repeated in a later phase.
     #[arg(long, value_enum, default_value_t = ImageFormat::BinCue)]
     pub format: ImageFormat,
-    /// Output directory or file. Refuses to overwrite existing data.
+    /// Output directory or file (not implemented yet; will refuse to overwrite existing data).
     #[arg(long)]
-    pub output: Option<String>,
+    pub output: Option<PathBuf>,
 }
 
 /// Arguments referencing a job.
@@ -114,29 +116,29 @@ pub struct JobArgs {
 #[derive(Debug, Args)]
 pub struct ImageArgs {
     /// Image or CUE sheet path.
-    pub image: String,
+    pub image: PathBuf,
 }
 
 /// Arguments for comparing two inputs.
 #[derive(Debug, Args)]
 pub struct CompareArgs {
     /// First image or report.
-    pub left: String,
+    pub left: PathBuf,
     /// Second image or report.
-    pub right: String,
+    pub right: PathBuf,
 }
 
 /// Arguments for format conversion.
 #[derive(Debug, Args)]
 pub struct ConvertArgs {
     /// Existing image or CUE sheet path.
-    pub image: String,
+    pub image: PathBuf,
     /// Target format.
     #[arg(long, value_enum)]
     pub format: ImageFormat,
-    /// Output path. Refuses to overwrite existing data.
+    /// Output path (not implemented yet; will refuse to overwrite existing data).
     #[arg(long)]
-    pub output: Option<String>,
+    pub output: Option<PathBuf>,
 }
 
 /// MCP subcommands.
