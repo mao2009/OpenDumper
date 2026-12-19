@@ -152,6 +152,11 @@ CLI/MCP -> Application API (DumpUseCase)
 - 能力情報は `JobState` や `QualityState` を昇格させない。品質は別途、実測と検証で決める。
 
 能力の宣言は、特定のドライブ・媒体・環境での成功を意味しない。
+
+`opendumper-app::backend` は最小の `Backend` ポートと実行結果
+(`RunOutcome`, `ArtifactState`, `BackendRun`) を定義し、`opendumper-app::mock` が
+テスト用の決定論的実装を提供する。Mock の成功は実媒体の検証ではない。
+SCSI replay は具体的な必要性が確認されるまで実装しない (`docs/testing.md`)。
 過剰な型分割を避け、現在の対象 CD 媒体と Phase 1 の利用先に必要な範囲に限定する。
 
 ### 4.4 外部プロセス管理

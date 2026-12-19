@@ -6,8 +6,10 @@
 #![forbid(unsafe_code)]
 
 pub mod api;
+pub mod backend;
 pub mod capability;
 pub mod doctor;
+pub mod mock;
 pub mod ports;
 pub mod service;
 
@@ -15,11 +17,13 @@ pub use api::{
     API_SCHEMA_VERSION, MediaSummary, OutputKind, OutputPlan, OutputRequest, OverwritePolicy,
     plan_output,
 };
+pub use backend::{ArtifactState, Backend, BackendRun, ReadRequest, RunOutcome};
 pub use capability::{
     BackendCapabilities, BackendCapability, Capability, CapabilityAssessment, DriveCapabilities,
     EnvironmentCapabilities, Evidence, EvidenceSource, MediaCharacteristics, ObservedCapability,
     ObservedOutcome, Support, ToolAvailability, assess,
 };
 pub use doctor::{Check, CheckStatus, DoctorReport};
+pub use mock::{MockBackend, MockScenario};
 pub use ports::{DriveEnumerator, DriveInfo};
 pub use service::AppService;
