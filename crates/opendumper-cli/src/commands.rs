@@ -1,8 +1,11 @@
 //! Command dispatch and exit-code mapping.
 
-use opendumper_app::{AppService, CheckStatus};
+use opendumper_app::{
+    AppService, CheckStatus, DiscDumper, DumpOptions, DumpProgress, DumpRequest, OutputPolicy,
+};
 use opendumper_core::{ErrorCode, OpenDumperError};
 use opendumper_platform_linux::LinuxDriveEnumerator;
+use opendumper_platform_linux::cdrdao::CdrdaoDumper;
 
 use crate::cli::{Cli, Command, DumpArgs, ImageFormat};
 use crate::output;
@@ -28,14 +31,82 @@ pub const fn exit_code(error: &OpenDumperError) -> i32 {
 
 fn format_name(format: ImageFormat) -> &'static str {
     match format {
+        ImageFormat::BinToc => "bin-toc",
         ImageFormat::BinCue => "bin-cue",
         ImageFormat::Chd => "chd",
     }
 }
 
-fn dump_stub(args: &DumpArgs) -> Result<i32, OpenDumperError> {
-    let service = AppService::new(LinuxDriveEnumerator, env!("CARGO_PKG_VERSION"));
-    service.not_implemented(&format!("dump --format {}", format_name(args.format)))?;
+fn print_progress(event: &DumpProgress) {
+    match event {
+        DumpProgress::Started { backend, drive } => {
+            eprintln!("{backend}: dumping {} ...", drive.display());
+        }
+        DumpProgress::BackendFinished { succeeded } => {
+            eprintln!("backend finished (reported success: {succeeded})");
+        }
+        DumpProgress::ArtifactValidated {
+            track_count,
+            data_bytes,
+        } => {
+            eprintln!("artifact validated: {track_count} track(s), {data_bytes} bytes");
+        }
+        DumpProgress::Committed { path } => {
+            eprintln!("committed: {}", path.display());
+        }
+    }
+}
+
+fn print_dump_result(result: &opendumper_app::DumpResult) {
+    println!("backend:   {} {}", result.backend, result.backend_version);
+    println!("toc:       {}", result.toc_path.display());
+    println!("data:      {}", result.data_path.display());
+    println!("tracks:    {}", result.track_count);
+    println!("bytes:     {}", result.data_bytes);
+    println!("sha256:    {}", result.data_sha256);
+    println!("quality:   {}", result.quality.as_str());
+    for limitation in &result.limitations {
+        println!("limitation: {limitation}");
+    }
+}
+
+fn run_dump(cli: &Cli, args: &DumpArgs) -> Result<i32, OpenDumperError> {
+    if args.format != ImageFormat::BinToc {
+        let service = AppService::new(LinuxDriveEnumerator, env!("CARGO_PKG_VERSION"));
+        service.not_implemented(&format!("dump --format {}", format_name(args.format)))?;
+        return Ok(0);
+    }
+    let output = args.output.clone().ok_or_else(|| {
+        OpenDumperError::new(ErrorCode::InvalidArgument, "dump requires --output")
+    })?;
+    let roots = if args.allow_root.is_empty() {
+        vec![std::env::current_dir().map_err(OpenDumperError::from)?]
+    } else {
+        args.allow_root.clone()
+    };
+    let policy = OutputPolicy::new(roots);
+    let dumper = CdrdaoDumper::detect(args.cdrdao.as_deref())?;
+    let mut options = DumpOptions::new()
+        .with_subchannel(args.subchannel)
+        .with_timeout(std::time::Duration::from_secs(args.timeout_seconds));
+    if let Some(speed) = args.read_speed {
+        options = options.with_read_speed(speed);
+    }
+    let request = DumpRequest::new(&args.drive, output).with_options(options);
+    let mut progress = |event: DumpProgress| {
+        if !cli.json {
+            print_progress(&event);
+        }
+    };
+    let result = dumper.dump(&request, &policy, &mut progress)?;
+    if cli.json {
+        println!(
+            "{}",
+            output::success_json(&result).map_err(|error| internal(&error))?
+        );
+    } else {
+        print_dump_result(&result);
+    }
     Ok(0)
 }
 
@@ -105,7 +176,7 @@ pub fn run(cli: &Cli) -> Result<i32, OpenDumperError> {
             }
             Ok(0)
         }
-        Command::Dump(args) => dump_stub(args),
+        Command::Dump(args) => run_dump(cli, args),
         Command::Inspect(_) => service.not_implemented("inspect").map(|()| 0),
         Command::Identify(_) => service.not_implemented("identify").map(|()| 0),
         Command::Plan(_) => service.not_implemented("plan").map(|()| 0),

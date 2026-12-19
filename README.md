@@ -37,6 +37,7 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 | Job state and preservation quality models | implemented (provisional) |
 | CLI dump/verify/convert/MCP operations | `NOT_IMPLEMENTED` stubs |
 | External process safety layer | implemented (Linux) |
+| cdrdao dump path (`dump --format bin-toc`) | implemented, synthetic-tested; real media unverified |
 | Backend integration (cdrdao/Aaru/Redumper) | not started |
 | MCP server | not started |
 | GUI | not decided, not started |

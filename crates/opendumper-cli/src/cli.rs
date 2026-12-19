@@ -11,6 +11,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 /// Output format of an image written by `dump` or `convert`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ImageFormat {
+    /// Raw data file plus a cdrdao TOC sheet.
+    BinToc,
     /// Raw tracks plus a CUE sheet.
     BinCue,
     /// MAME Compressed Hunks of Data.
@@ -97,12 +99,27 @@ pub struct DumpArgs {
     /// Drive device path.
     #[arg(long, default_value = "/dev/sr0")]
     pub drive: PathBuf,
-    /// Image format(s) to write. May be repeated in a later phase.
-    #[arg(long, value_enum, default_value_t = ImageFormat::BinCue)]
+    /// Image format to write. Only bin-toc is implemented.
+    #[arg(long, value_enum, default_value_t = ImageFormat::BinToc)]
     pub format: ImageFormat,
-    /// Output directory or file (not implemented yet; will refuse to overwrite existing data).
+    /// Output directory (must not exist).
     #[arg(long)]
     pub output: Option<PathBuf>,
+    /// Trusted root(s) the output must be inside. Defaults to the current directory.
+    #[arg(long = "allow-root", value_name = "PATH")]
+    pub allow_root: Vec<PathBuf>,
+    /// Ask the drive for R-W subchannel data.
+    #[arg(long)]
+    pub subchannel: bool,
+    /// Read speed passed to the backend.
+    #[arg(long)]
+    pub read_speed: Option<u16>,
+    /// Backend timeout in seconds.
+    #[arg(long, default_value_t = 1800)]
+    pub timeout_seconds: u64,
+    /// Explicit cdrdao executable. Detected on PATH when omitted.
+    #[arg(long)]
+    pub cdrdao: Option<PathBuf>,
 }
 
 /// Arguments referencing a job.
