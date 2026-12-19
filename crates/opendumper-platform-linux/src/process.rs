@@ -193,6 +193,9 @@ fn read_limited(
     let mut truncated = false;
     let mut buffer = [0_u8; 8192];
     loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
         match reader.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => {

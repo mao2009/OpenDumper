@@ -338,10 +338,14 @@ impl ProcessOutput {
     }
 
     /// True only for a normal, successful exit that was neither timed out,
-    /// cancelled nor truncated.
+    /// cancelled nor truncated, and whose process group was confirmed gone.
     #[must_use]
     pub fn is_success(&self) -> bool {
-        self.status.success && !self.timed_out && !self.cancelled && !self.output_truncated
+        self.status.success
+            && !self.timed_out
+            && !self.cancelled
+            && !self.output_truncated
+            && self.group_terminated
     }
 }
 
@@ -649,6 +653,24 @@ mod tests {
         .expect("valid run");
         assert_eq!(output.stdout(), b"out");
         assert_eq!(output.stderr(), b"err");
+    }
+
+    #[test]
+    fn is_success_requires_group_termination() {
+        let output = ProcessOutput::new(
+            ExitStatusInfo {
+                code: Some(0),
+                signal: None,
+                success: true,
+            },
+            Vec::new(),
+            Vec::new(),
+            false,
+            false,
+            false,
+        );
+        assert!(!output.is_success());
+        assert!(output.with_group_terminated(true).is_success());
     }
 
     #[test]

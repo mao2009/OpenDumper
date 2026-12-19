@@ -322,6 +322,20 @@ mod tests {
     }
 
     #[test]
+    fn commit_file_rejects_symlink_source() {
+        let scratch = Scratch::new("file-symlink");
+        let work = WorkDirectory::create_in(scratch.path()).expect("work");
+        let real = work.path().join("real.bin");
+        fs::write(&real, b"payload").expect("real");
+        let link = work.path().join("link.bin");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let destination = scratch.path().join("final.bin");
+        let plan = plan(&destination, OutputKind::File);
+        assert!(work.commit_file(&link, &plan).is_err());
+        assert!(!destination.exists());
+    }
+
+    #[test]
     fn refuses_kind_mismatch_and_used_destination() {
         let scratch = Scratch::new("kinds");
         let work = WorkDirectory::create_in(scratch.path()).expect("work");
