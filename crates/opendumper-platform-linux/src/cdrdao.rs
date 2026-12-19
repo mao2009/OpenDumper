@@ -26,6 +26,9 @@ const OUTPUT_CAP: usize = 8 * 1024 * 1024;
 
 /// Locate cdrdao. An explicit path wins; otherwise PATH is searched.
 ///
+/// The explicit path is trusted operator configuration. Never pass a value
+/// received from an MCP client or other untrusted caller into it.
+///
 /// # Errors
 ///
 /// Returns [`ErrorCode::Unsupported`] when cdrdao is not found.
@@ -36,14 +39,14 @@ pub fn detect_cdrdao(explicit: Option<&Path>) -> Result<PathBuf, OpenDumperError
     if let Some(path) = std::env::var_os("PATH") {
         for directory in std::env::split_paths(&path) {
             let candidate = directory.join("cdrdao");
-            if candidate.is_file() {
+            if is_executable_file(&candidate) {
                 return Ok(candidate);
             }
         }
     }
     for candidate in ["/usr/bin/cdrdao", "/usr/local/bin/cdrdao"] {
         let candidate = PathBuf::from(candidate);
-        if candidate.is_file() {
+        if is_executable_file(&candidate) {
             return Ok(candidate);
         }
     }
@@ -51,6 +54,24 @@ pub fn detect_cdrdao(explicit: Option<&Path>) -> Result<PathBuf, OpenDumperError
         ErrorCode::Unsupported,
         "cdrdao was not found; install it or pass its path",
     ))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
 }
 
 /// cdrdao-backed dumper.
@@ -106,6 +127,12 @@ fn probe_version(
         .arg("-h");
     let limits = ProcessLimits::new(VERSION_PROBE_TIMEOUT, 64 * 1024)?;
     let output = runner.run(&spec, limits, &CancelToken::new())?;
+    if !output.is_success() {
+        return Err(OpenDumperError::new(
+            ErrorCode::Unsupported,
+            "cdrdao version probe did not succeed",
+        ));
+    }
     let mut text = String::from_utf8_lossy(output.stdout()).into_owned();
     text.push_str(&String::from_utf8_lossy(output.stderr()));
     for line in text.lines() {
@@ -131,15 +158,18 @@ impl DiscDumper for CdrdaoDumper {
             OpenDumperError::new(ErrorCode::InvalidArgument, "output has no parent")
         })?;
         let mut work = WorkDirectory::create_in(root)?;
-        let toc_path = work.path().join("disc.toc");
-        let data_path = work.path().join("disc.bin");
+        let toc_name = "disc.toc";
+        let data_name = "disc.bin";
+        let toc_path = work.path().join(toc_name);
+        let data_path = work.path().join(data_name);
 
         let mut spec = CommandSpec::new(self.executable.clone())
+            .cwd(work.path())
             .arg("read-cd")
             .arg("--device")
             .arg(request.drive().as_os_str().to_os_string())
             .arg("--datafile")
-            .arg(data_path.as_os_str().to_os_string())
+            .arg(data_name)
             .arg("--read-raw");
         let options = request.options();
         if options.read_subchannel() {
@@ -148,7 +178,7 @@ impl DiscDumper for CdrdaoDumper {
         if let Some(speed) = options.read_speed() {
             spec = spec.arg("--rspeed").arg(OsString::from(speed.to_string()));
         }
-        spec = spec.arg(toc_path.as_os_str().to_os_string());
+        spec = spec.arg(toc_name);
 
         progress(DumpProgress::Started {
             backend: "cdrdao".to_string(),
@@ -156,14 +186,16 @@ impl DiscDumper for CdrdaoDumper {
         });
 
         let limits = ProcessLimits::new(options.timeout(), OUTPUT_CAP)?;
-        let validator = |_output: &ProcessOutput| validate_artifact(&toc_path).map(|_| ());
+        let validator =
+            |_output: &ProcessOutput| validate_artifact(&toc_path, &data_path).map(|_| ());
         let checked = run_checked(&self.runner, &spec, limits, &CancelToken::new(), &validator);
 
         match checked {
             Ok(_) => {
                 progress(DumpProgress::BackendFinished { succeeded: true });
-                let (track_count, data_bytes) = validate_artifact(&toc_path)?;
-                let data_sha256 = sha256(&data_path)?;
+                let (track_count, data_bytes, validated_data) =
+                    validate_artifact(&toc_path, &data_path)?;
+                let data_sha256 = sha256(&validated_data)?;
                 progress(DumpProgress::ArtifactValidated {
                     track_count,
                     data_bytes,
@@ -213,17 +245,21 @@ impl DiscDumper for CdrdaoDumper {
     }
 }
 
-fn validate_artifact(toc_path: &Path) -> Result<(usize, u64), OpenDumperError> {
+fn validate_artifact(
+    toc_path: &Path,
+    expected_data: &Path,
+) -> Result<(usize, u64, PathBuf), OpenDumperError> {
     let text = fs::read_to_string(toc_path).map_err(|error| {
         OpenDumperError::new(
             ErrorCode::Io,
             format!("cannot read the cdrdao TOC {}: {error}", toc_path.display()),
         )
     })?;
-    let base = toc_path.parent().unwrap_or_else(|| Path::new("."));
+    let base = fs::canonicalize(toc_path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let expected_data = fs::canonicalize(expected_data)?;
     let mut track_count = 0_usize;
     let mut data_bytes = 0_u64;
-    let mut data_files = 0_usize;
+    let mut data_files = Vec::new();
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with("TRACK ") {
@@ -237,35 +273,54 @@ fn validate_artifact(toc_path: &Path) -> Result<(usize, u64), OpenDumperError> {
             let Some(end) = rest.find('"') else {
                 return Err(invalid("TOC DATAFILE is not terminated"));
             };
-            let path = base.join(&rest[..end]);
-            let metadata = fs::metadata(&path).map_err(|error| {
-                OpenDumperError::new(
-                    ErrorCode::Io,
-                    format!(
-                        "TOC references unreadable data file {}: {error}",
-                        path.display()
-                    ),
-                )
-            })?;
+            let name = Path::new(&rest[..end]);
+            if name.is_absolute() {
+                return Err(invalid("TOC DATAFILE must be relative"));
+            }
+            if name
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+            {
+                return Err(invalid("TOC DATAFILE must not contain '..'"));
+            }
+            let path = fs::canonicalize(base.join(name))?;
+            if !path.starts_with(&base) {
+                return Err(invalid("TOC DATAFILE escapes the work directory"));
+            }
+            let metadata = fs::metadata(&path)?;
             if !metadata.is_file() {
                 return Err(invalid("TOC references a non-file data path"));
             }
             data_bytes = data_bytes
                 .checked_add(metadata.len())
                 .ok_or_else(|| invalid("TOC data size overflows"))?;
-            data_files += 1;
+            data_files.push(path);
         }
     }
     if track_count == 0 {
         return Err(invalid("TOC contains no tracks"));
     }
-    if data_files == 0 {
-        return Err(invalid("TOC references no data file"));
+    if data_files.len() != 1 {
+        return Err(invalid("TOC must reference exactly one data file"));
+    }
+    let data_path = data_files.remove(0);
+    if data_path != expected_data {
+        return Err(invalid("TOC references an unexpected data file"));
     }
     if data_bytes == 0 {
         return Err(invalid("TOC data file is empty"));
     }
-    Ok((track_count, data_bytes))
+    // We always ask cdrdao for raw sectors.
+    if !data_bytes.is_multiple_of(2352) {
+        return Err(invalid("raw data size is not 2352-byte aligned"));
+    }
+    let minimum = u64::try_from(track_count)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(2352);
+    if data_bytes < minimum {
+        return Err(invalid("data is too small for the number of tracks"));
+    }
+    Ok((track_count, data_bytes, data_path))
 }
 
 fn sha256(path: &Path) -> Result<String, OpenDumperError> {
@@ -344,6 +399,8 @@ mod tests {
         empty: PathBuf,
         missing_data: PathBuf,
         args: PathBuf,
+        absolute_data: PathBuf,
+        misaligned: PathBuf,
     }
 
     /// Create all fake executables once, before any test can spawn them.
@@ -370,7 +427,7 @@ for a in "$@"; do
   prev="$a"
   toc="$a"
 done
-printf '0123456789abcdef' > "$data"
+dd if=/dev/zero of="$data" bs=2352 count=1 2>/dev/null
 {
   echo "TRACK MODE1_RAW"
   echo "DATAFILE \"$(basename "$data")\" 0"
@@ -399,7 +456,7 @@ done
 [ "$device" = "/dev/sr9" ] || { echo "bad device $device" >&2; exit 1; }
 [ "$sub" = "1" ] || { echo "missing subchan" >&2; exit 1; }
 [ "$speed" = "8" ] || { echo "bad speed" >&2; exit 1; }
-printf 'x' > "$data"
+dd if=/dev/zero of="$data" bs=2352 count=1 2>/dev/null
 printf 'TRACK MODE1_RAW\nDATAFILE "%s" 0\n' "$(basename "$data")" > "$toc"
 exit 0"#
             );
@@ -411,12 +468,36 @@ exit 0"#
                 fs::set_permissions(&path, permissions).expect("chmod");
                 path
             };
+            let absolute_data = format!(
+                "{version}{}",
+                r#"data=""; toc=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--datafile" ]; then data="$a"; fi
+  prev="$a"; toc="$a"
+done
+dd if=/dev/zero of="$data" bs=2352 count=1 2>/dev/null
+printf 'TRACK MODE1_RAW\nDATAFILE "%s" 0\n' "$(pwd)/$(basename "$data")" > "$toc"
+exit 0"#
+            );
+            let misaligned = format!(
+                "{version}{}",
+                r#"data=""; toc=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--datafile" ]; then data="$a"; fi
+  prev="$a"; toc="$a"
+done
+printf 'x' > "$data"
+printf 'TRACK MODE1_RAW\nDATAFILE "%s" 0\n' "$(basename "$data")" > "$toc"
+exit 0"#
+            );
             Fixtures {
                 success: write("success", &success),
                 failure: write("failure", &failure),
                 empty: write("empty", &empty),
                 missing_data: write("missing_data", &missing_data),
                 args: write("args", &args),
+                absolute_data: write("absolute_data", &absolute_data),
+                misaligned: write("misaligned", &misaligned),
             }
         })
     }
@@ -452,7 +533,7 @@ exit 0"#
         assert_eq!(result.backend, "cdrdao");
         assert_eq!(result.backend_version, "1.2.3");
         assert_eq!(result.track_count, 1);
-        assert_eq!(result.data_bytes, 16);
+        assert_eq!(result.data_bytes, 2352);
         assert_eq!(result.quality, QualityState::ReadComplete);
         assert!(result.toc_path.is_file());
         assert!(result.data_path.is_file());
@@ -486,6 +567,22 @@ exit 0"#
         let (scratch, result, _) = run_dump(&fixtures().missing_data, "missing-data");
         let error = result.expect_err("must fail");
         assert_eq!(error.code(), ErrorCode::Io);
+        assert!(!scratch.path().join("out").exists());
+    }
+
+    #[test]
+    fn absolute_datafile_is_rejected() {
+        let (scratch, result, _) = run_dump(&fixtures().absolute_data, "absolute-data");
+        let error = result.expect_err("must fail");
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+        assert!(!scratch.path().join("out").exists());
+    }
+
+    #[test]
+    fn misaligned_raw_data_is_rejected() {
+        let (scratch, result, _) = run_dump(&fixtures().misaligned, "misaligned");
+        let error = result.expect_err("must fail");
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
         assert!(!scratch.path().join("out").exists());
     }
 

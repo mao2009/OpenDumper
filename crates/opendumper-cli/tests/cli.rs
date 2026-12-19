@@ -65,3 +65,20 @@ fn json_usage_error_is_one_document() {
     assert_eq!(document["ok"], false);
     assert_eq!(document["error"]["code"], "INVALID_ARGUMENT");
 }
+
+#[test]
+fn absurd_timeout_is_a_structured_usage_error() {
+    let output = run(&[
+        "--json",
+        "dump",
+        "--format",
+        "bin-toc",
+        "--output",
+        "/tmp/opendumper-never-created",
+        "--timeout-seconds",
+        "0",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    let document = parse_single_json(&output);
+    assert_eq!(document["error"]["code"], "INVALID_ARGUMENT");
+}

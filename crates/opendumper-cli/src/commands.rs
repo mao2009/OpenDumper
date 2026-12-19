@@ -79,6 +79,12 @@ fn run_dump(cli: &Cli, args: &DumpArgs) -> Result<i32, OpenDumperError> {
     let output = args.output.clone().ok_or_else(|| {
         OpenDumperError::new(ErrorCode::InvalidArgument, "dump requires --output")
     })?;
+    if args.timeout_seconds == 0 || args.timeout_seconds > 86_400 {
+        return Err(OpenDumperError::new(
+            ErrorCode::InvalidArgument,
+            "--timeout-seconds must be between 1 and 86400",
+        ));
+    }
     let roots = if args.allow_root.is_empty() {
         vec![std::env::current_dir().map_err(OpenDumperError::from)?]
     } else {
