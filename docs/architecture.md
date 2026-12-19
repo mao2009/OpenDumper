@@ -1,6 +1,6 @@
 # OpenDumper アーキテクチャ設計
 
-- 文書状態: Phase 0 提案 (Owner 裁定待ちの項目を含む)
+- 文書状態: Phase 0 設計 (OD-001〜OD-017 は Owner 裁定済み)
 - 更新日: 2026-12-19
 
 ## 1. 設計原則
@@ -150,7 +150,7 @@ CLI JSON/MCP では別フィールドとして返す (FR-045, FR-048)。
 
 `opendumper-core::quality` に品質状態と根拠、`opendumper-core::job` にジョブ状態を置く。
 `VERIFIED` は媒体全体の外部参照一致を要求し、`CONSISTENT` は外部参照なしの相互一致に留める。
-判定条件は OD-012 で確定する。
+状態の分離は OD-012 で承認済み。個別状態の判定条件は実装と検証で確定する。
 
 ## 7. エラーと終了コード
 
@@ -190,13 +190,15 @@ MCP は Application API のアダプタであり、Core やデバイスへ直接
 - ログは `tracing` 候補。Phase 0 では未導入。
 - パスは `Path` で扱い、文字列連結で組み立てない。
 
-## 11. 未決事項
+## 11. 決定済み事項と残る詳細
 
-- Workspace 構成の正式承認 (OD-009)
-- MCP transport (OD-008)
-- 初期吸い出しバックエンド (OD-004)
-- CHD 実装方式 (OD-006)
-- 品質状態の正式定義 (OD-012)
-- プラットフォームクレート分割の時期 (OD-009)
+OD-001〜OD-017 は Owner 裁定済み (`docs/open-questions.md`)。本文書に関係する確定事項:
 
-一覧は `docs/open-questions.md`。
+- Workspace は現行 4 クレート構成 (OD-009)
+- MCP transport は stdio (OD-008)
+- 吸い出しは cdrdao 主候補、Aaru/Redumper は任意 (OD-004)
+- CHD は libchdman-rs 主候補、公式 chdman を検証基準 (OD-006)
+- JobState と QualityState の分離 (OD-012)
+
+残る実装詳細: プラットフォームクレートをさらに分割する時期、MCP ツールのスキーマ、
+進捗通知方式。必要になった時点で Issue 化する。

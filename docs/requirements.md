@@ -108,10 +108,10 @@ DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象�
 
 | ID | 要件 | 状態 |
 | --- | --- | --- |
-| FR-045 | ジョブ状態 (`QUEUED`/`RUNNING`/`COMPLETED`/`FAILED`/`CANCELLED`/`INTERRUPTED`) と保存品質 (`UNKNOWN`/`READ_COMPLETE`/`CONSISTENT`/`VERIFIED`/`DEGRADED`) を独立した値として表現する。 | PROPOSED (OD-012) |
+| FR-045 | ジョブ状態 (`QUEUED`/`RUNNING`/`COMPLETED`/`FAILED`/`CANCELLED`/`INTERRUPTED`) と保存品質 (`UNKNOWN`/`READ_COMPLETE`/`CONSISTENT`/`VERIFIED`/`DEGRADED`) を独立した値として表現する。 | OWNER_CONFIRMED (OD-012) |
 | FR-046 | ジョブの正常終了を保存品質の保証とみなさない。`COMPLETED` と `VERIFIED` を混同しない。 | OWNER_CONFIRMED (品質思想) / モデル PROPOSED |
 | FR-047 | 品質レポートは判定根拠、照合範囲、読み取り不能箇所、未取得情報、制約を含む。 | OWNER_CONFIRMED |
-| FR-048 | CLI JSON と MCP スキーマでジョブ状態と品質状態を別フィールドとして返す。 | PROPOSED |
+| FR-048 | CLI JSON と MCP スキーマでジョブ状態と品質状態を別フィールドとして返す。 | OWNER_CONFIRMED (分離) / スキーマ詳細 PROPOSED |
 
 ### 4.5 検証・レポート
 
@@ -175,7 +175,7 @@ DVD・Blu-ray・GUI・本格的な吸い出しエンジンは Phase 0 の対象�
 
 ## 7. 品質状態モデル
 
-単純な成功/失敗ではなく、根拠に基づく状態を表現する。名称・判定条件は暫定であり、OD-012 で確定する。
+単純な成功/失敗ではなく、根拠に基づく状態を表現する。JobState と QualityState の分離は OD-012 で承認済み。個別状態の判定条件は実装と検証で確定する。
 
 | ID | 状態 | 暫定条件 |
 | --- | --- | --- |

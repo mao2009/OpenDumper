@@ -99,10 +99,11 @@ opendumper-<version>-<target>/
 - 同梱物は `THIRD-PARTY-NOTICES` に記録する。
 - ライセンスが確定するまで、GPL ツールをポータブル版に含めない。
 
-## 8. 未決事項
+## 8. 決定済み事項と残る詳細
 
-- 同梱範囲 (OD-013)
-- 初期 CPU アーキテクチャ (OD-014)
-- リリース署名方式
-- crates.io パッケージ名
-- MCP Registry 登録の是非
+決定済み (OD-013, OD-014):
+
+- 当面 GPL 外部ツールを同梱しない。
+- 初期対象は Linux x86_64、aarch64 は後続。
+
+残る詳細: リリース署名方式、crates.io パッケージ名、MCP Registry 登録の是非。

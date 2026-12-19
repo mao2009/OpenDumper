@@ -24,6 +24,6 @@ This is not a permanent exclusion based on license; see ADR-0012 and OD-001.
 ## Consequences
 
 - Small build and supply-chain surface in Phase 0.
-- MSRV is currently 1.88 (proposed), driven by the future MCP SDK rather than
+- MSRV is 1.88 (Owner-confirmed), driven by the future MCP SDK rather than
   Phase 0 dependencies.
 - Every future dependency must be added to `docs/dependencies.md` with a reason.

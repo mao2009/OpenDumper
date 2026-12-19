@@ -44,8 +44,10 @@ jobs:
         with:
           toolchain: "1.88"
       - uses: Swatinem/rust-cache@v2
-      - name: Check on the minimum supported Rust version
-        run: cargo +1.88 check --workspace --locked
+      - name: Check and test on the minimum supported Rust version
+        run: |
+          cargo +1.88 check --workspace --locked
+          cargo +1.88 test --workspace --locked
 
   deny:
     name: cargo deny (licenses, bans, sources)

@@ -9,4 +9,4 @@ refs:
   - { rel: relates_to, target: DECISION-LICENSE-001 }
 ---
 
-最終ライセンスは技術選定後 (OD-001)。必要なら専門家確認を行う。詳細は `docs/research/reuse-evaluation.md`。
+OpenDumper 本体は MIT (OD-001)。第三者要素の義務は技術構成に依存し、必要なら専門家確認を行う。詳細は `docs/research/reuse-evaluation.md`。

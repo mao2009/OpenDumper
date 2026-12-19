@@ -27,6 +27,6 @@ OpenDumper can stay MIT given the selected stack.
 
 ## Consequences
 
-- OD-001 stays open until the stack is chosen.
+- OpenDumper itself stays MIT (OD-001 resolved); third-party distribution obligations remain dependent on the selected stack.
 - Portable distribution and bundled tools are part of the license analysis.
 - Version-specific licenses matter (opticaldiscs and libchdman changed).
