@@ -63,6 +63,8 @@ impl MediaSummary {
             lead_out_lba: toc.lead_out_lba(),
             limitations: vec![
                 "TOC summary does not carry pregap, index or subchannel data".to_string(),
+                "sector counts exclude inter-track gaps and lead-in/lead-out tails".to_string(),
+                "Mode 2 Form 1/Form 2 (CD-ROM XA) is not classified from the TOC alone".to_string(),
             ],
         }
     }
@@ -134,7 +136,11 @@ impl OutputRequest {
 }
 
 /// Validated output location. Nothing has been created or modified.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Result of [`plan_output`].
+///
+/// Serialize-only on purpose: a plan is a validated result, not an input.
+/// It is also a snapshot; a writer must re-check atomically when creating.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OutputPlan {
     /// Validated path.
     pub path: PathBuf,
@@ -148,10 +154,15 @@ pub struct OutputPlan {
 ///
 /// Rules:
 /// - the path is not empty and contains no `..` component;
-/// - a symlink is always refused, even with overwrite allowed;
+/// - a leaf symlink is always refused, even with overwrite allowed;
+/// - the parent is canonicalized, so a symlinked parent is resolved instead of
+///   being silently followed under the original spelling;
 /// - an existing path is refused unless overwrite is allowed, and must have
 ///   the expected kind;
-/// - for a new path, the parent must already exist and be a directory.
+/// - the parent must already exist and be a directory.
+///
+/// The result is a snapshot, not a reservation: a writer must still create the
+/// final path atomically (`create_new`, `O_NOFOLLOW`) to close the TOCTOU gap.
 ///
 /// # Errors
 ///
@@ -169,7 +180,29 @@ pub fn plan_output(request: &OutputRequest) -> Result<OutputPlan, OpenDumperErro
         return Err(invalid("output path must not contain '..'"));
     }
 
-    match fs::symlink_metadata(path) {
+    // Resolve the parent first so a symlinked parent cannot redirect the
+    // output outside the inspected location. The returned path is the
+    // canonical parent plus the requested leaf.
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let Some(file_name) = path.file_name() else {
+        return Err(invalid("output path must name a file or directory"));
+    };
+    let parent = fs::canonicalize(parent).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            invalid("output parent does not exist")
+        } else {
+            OpenDumperError::from(error)
+        }
+    })?;
+    if !fs::metadata(&parent)?.is_dir() {
+        return Err(invalid("output parent is not a directory"));
+    }
+    let resolved = parent.join(file_name);
+
+    match fs::symlink_metadata(&resolved) {
         Ok(metadata) => {
             if metadata.file_type().is_symlink() {
                 return Err(invalid("output path must not be a symlink"));
@@ -185,26 +218,16 @@ pub fn plan_output(request: &OutputRequest) -> Result<OutputPlan, OpenDumperErro
                 return Err(invalid("existing output has a different kind"));
             }
             Ok(OutputPlan {
-                path: path.to_path_buf(),
+                path: resolved,
                 kind: request.kind(),
                 existed: true,
             })
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let parent = path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."));
-            let metadata = fs::metadata(parent)?;
-            if !metadata.is_dir() {
-                return Err(invalid("output parent is not a directory"));
-            }
-            Ok(OutputPlan {
-                path: path.to_path_buf(),
-                kind: request.kind(),
-                existed: false,
-            })
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(OutputPlan {
+            path: resolved,
+            kind: request.kind(),
+            existed: false,
+        }),
         Err(error) => Err(OpenDumperError::from(error)),
     }
 }
@@ -282,7 +305,22 @@ mod tests {
             OutputKind::File,
         );
         let error = plan_output(&request).unwrap_err();
-        assert_eq!(error.code(), ErrorCode::Io);
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolves_a_symlinked_parent() {
+        use std::os::unix::fs::symlink;
+        let dir = scratch_dir("parent-symlink");
+        let real = dir.join("real");
+        fs::create_dir(&real).unwrap();
+        let link = dir.join("link");
+        symlink(&real, &link).unwrap();
+        let plan = plan_output(&OutputRequest::new(link.join("x.bin"), OutputKind::File)).unwrap();
+        assert_eq!(plan.path, real.canonicalize().unwrap().join("x.bin"));
+        assert!(!plan.existed);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]

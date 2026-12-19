@@ -65,7 +65,7 @@ pub fn run(cli: &Cli) -> Result<i32, OpenDumperError> {
                 match failure {
                     Some(check) => {
                         let error = OpenDumperError::new(
-                            check.code.unwrap_or(ErrorCode::DeviceUnavailable),
+                            check.code.unwrap_or(ErrorCode::Internal),
                             format!("environment check failed: {}", check.id),
                         );
                         println!(
@@ -87,7 +87,7 @@ pub fn run(cli: &Cli) -> Result<i32, OpenDumperError> {
             }
             match failure {
                 Some(check) => Ok(exit_code(&OpenDumperError::new(
-                    check.code.unwrap_or(ErrorCode::DeviceUnavailable),
+                    check.code.unwrap_or(ErrorCode::Internal),
                     "environment check failed",
                 ))),
                 None => Ok(0),

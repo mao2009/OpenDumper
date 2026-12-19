@@ -40,7 +40,7 @@ pub enum TrackKind {
 }
 
 /// One track described by its physical address range.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Track {
     number: u8,
     kind: TrackKind,
@@ -113,7 +113,7 @@ impl Track {
 }
 
 /// Table of contents for a single-session or multi-session disc.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Toc {
     tracks: Vec<Track>,
     lead_out_lba: i64,
