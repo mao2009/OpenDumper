@@ -96,7 +96,6 @@ impl From<std::io::Error> for OpenDumperError {
     fn from(error: std::io::Error) -> Self {
         let code = match error.kind() {
             std::io::ErrorKind::PermissionDenied => ErrorCode::PermissionDenied,
-            std::io::ErrorKind::NotFound => ErrorCode::DeviceUnavailable,
             _ => ErrorCode::Io,
         };
         Self::new(code, error.to_string())
@@ -111,6 +110,12 @@ mod tests {
     fn codes_are_stable() {
         assert_eq!(ErrorCode::NotImplemented.as_str(), "NOT_IMPLEMENTED");
         assert_eq!(ErrorCode::DeviceUnavailable.as_str(), "DEVICE_UNAVAILABLE");
+    }
+
+    #[test]
+    fn missing_paths_are_io_not_device_errors() {
+        let io = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert_eq!(OpenDumperError::from(io).code(), ErrorCode::Io);
     }
 
     #[test]

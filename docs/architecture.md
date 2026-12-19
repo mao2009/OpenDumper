@@ -106,6 +106,21 @@ CLI/MCP -> Application API (DumpUseCase)
 - 既存バックエンドで不足が確認されるまで自前の SCSI/MMC エンジンを作らない
   (PRD-011, ADR-0010)。
 
+### 4.3a Application API 基盤 (Issue #5)
+
+`opendumper-app` の共通 API は、インターフェースに依存しない最小限の型で構成する。
+
+- `API_SCHEMA_VERSION`: 結果契約の版。
+- `MediaSummary::from_toc(&Toc)`: 媒体種別、トラック数、データ/音声セクタ数、
+  リードアウト、表現できない情報 (pregap/index/subchannel) を返す。TOC にない情報を捏造しない。
+- `plan_output(&OutputRequest) -> OutputPlan`: 出力パスの事前検証。
+  既存パスは明示的な上書き許可がない限り拒否、シンボリックリンクは常に拒否、
+  `..` を拒否、親ディレクトリの存在を要求する。ファイルの作成・変更は行わない。
+- `AppService::doctor` / `drives`: 既存のドライブ診断・列挙。
+
+バックエンド固有の引数解釈や OS 固有処理はこの層に置かない。
+能力モデルは Issue #6、外部プロセス管理は Issue #8、ジョブ管理は Issue #9 で追加する。
+
 ### 4.4 外部プロセス管理
 
 外部バックエンドを呼ぶ場合は以下を必須とする。
