@@ -123,6 +123,9 @@ pub struct DumpArgs {
     /// Explicit cdrdao executable. Detected on PATH when omitted.
     #[arg(long)]
     pub cdrdao: Option<PathBuf>,
+    /// Explicit toc2cue executable for CUE output. Detected on PATH when omitted.
+    #[arg(long)]
+    pub toc2cue: Option<PathBuf>,
 }
 
 /// Arguments referencing a job.

@@ -13,6 +13,15 @@ use serde::Serialize;
 use crate::api::{OutputPolicy, OutputRequest};
 use crate::identify::Identification;
 
+/// Output image format for a dump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DumpFormat {
+    /// cdrdao TOC plus one raw BIN.
+    BinToc,
+    /// cdrdao TOC plus a CUE descriptor and one raw BIN.
+    BinCue,
+}
+
 /// Options for one dump.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DumpOptions {
@@ -84,6 +93,7 @@ pub struct DumpRequest {
     drive: PathBuf,
     output: OutputRequest,
     options: DumpOptions,
+    format: DumpFormat,
 }
 
 impl DumpRequest {
@@ -94,7 +104,15 @@ impl DumpRequest {
             drive: drive.into(),
             output: OutputRequest::new(output, crate::api::OutputKind::Directory),
             options: DumpOptions::new(),
+            format: DumpFormat::BinToc,
         }
+    }
+
+    /// Select the output format. The default is TOC/BIN.
+    #[must_use]
+    pub fn with_format(mut self, format: DumpFormat) -> Self {
+        self.format = format;
+        self
     }
 
     /// Replace the dump options.
@@ -121,6 +139,12 @@ impl DumpRequest {
     pub const fn options(&self) -> DumpOptions {
         self.options
     }
+
+    /// Requested output format.
+    #[must_use]
+    pub const fn format(&self) -> DumpFormat {
+        self.format
+    }
 }
 
 /// Progress events. Deliberately coarse: no streaming parser is required for
@@ -146,6 +170,11 @@ pub enum DumpProgress {
         /// Bytes in the referenced data files.
         data_bytes: u64,
     },
+    /// The CUE descriptor was generated and validated against the TOC.
+    CueValidated {
+        /// Path of the CUE descriptor.
+        path: PathBuf,
+    },
     /// The artifact was committed to its final location.
     Committed {
         /// Final directory.
@@ -160,8 +189,12 @@ pub struct DumpResult {
     pub backend: String,
     /// Backend version string.
     pub backend_version: String,
-    /// Final TOC path.
-    pub toc_path: PathBuf,
+    /// Final TOC path for TOC output; `None` for CUE output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toc_path: Option<PathBuf>,
+    /// Final CUE path when the CUE output format was requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cue_path: Option<PathBuf>,
     /// Final data file path.
     pub data_path: PathBuf,
     /// Number of tracks in the TOC.

@@ -1172,4 +1172,41 @@ mod tests {
         let result = identify(&mut image, Some(&track), MediaType::MixedMode);
         assert_eq!(result.status(), IdentificationStatus::Unknown);
     }
+
+    use crate::dump::DumpResult;
+    use opendumper_core::QualityState;
+    use std::path::PathBuf;
+
+    fn result(toc: Option<PathBuf>, cue: Option<PathBuf>) -> DumpResult {
+        DumpResult {
+            backend: "cdrdao".to_string(),
+            backend_version: "1.2.4".to_string(),
+            toc_path: toc,
+            cue_path: cue,
+            data_path: PathBuf::from("/out/disc.bin"),
+            track_count: 2,
+            data_bytes: 4704,
+            data_sha256: "00".to_string(),
+            quality: QualityState::ReadComplete,
+            limitations: Vec::new(),
+            identification: unavailable(MediaType::MixedMode, "test"),
+        }
+    }
+
+    #[test]
+    fn toc_output_keeps_toc_path_and_omits_cue_path() {
+        let value =
+            serde_json::to_value(result(Some(PathBuf::from("/out/disc.toc")), None)).expect("json");
+        assert_eq!(value["toc_path"], "/out/disc.toc");
+        assert!(value.get("cue_path").is_none(), "cue_path must be omitted");
+    }
+
+    #[test]
+    fn cue_output_omits_toc_path_and_keeps_cue_path() {
+        let value =
+            serde_json::to_value(result(None, Some(PathBuf::from("/out/disc.cue")))).expect("json");
+        assert!(value.get("toc_path").is_none(), "toc_path must be omitted");
+        assert_eq!(value["cue_path"], "/out/disc.cue");
+        assert_eq!(value["data_path"], "/out/disc.bin");
+    }
 }
