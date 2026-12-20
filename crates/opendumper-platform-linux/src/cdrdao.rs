@@ -1192,6 +1192,9 @@ fn audio_ranges(toc_path: &Path, data_path: &Path) -> Result<Vec<AudioRange>, Op
                                 .parse::<u64>()
                                 .map_err(|_| invalid("invalid byte offset in TOC"))
                         })?;
+                    if !offset.is_multiple_of(2352) {
+                        return Err(invalid("TOC file offset is not sector aligned"));
+                    }
                     if let Some(track) = tracks.last_mut()
                         && track.1.is_none()
                     {
@@ -3096,9 +3099,25 @@ exit 0"#
     #[test]
     fn audio_ranges_rejects_overflowing_start() {
         let offset = (u64::MAX / 2352) * 2352;
-        assert_audio_rejected(
-            "reject-overflow",
+        let scratch = Scratch::new("reject-overflow");
+        let (toc_path, bin, _) = write_oracle_input(
+            &scratch,
             &format!("TRACK AUDIO\nFILE \"disc.bin\" #{offset} 00:00:01\n"),
+            2,
+        );
+        let error = audio_ranges(&toc_path, &bin).expect_err("must overflow");
+        assert!(
+            error.message().contains("overflows"),
+            "expected an overflow error, got {}",
+            error.message()
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_unaligned_data_offset() {
+        assert_audio_rejected(
+            "reject-unaligned-data",
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #2353 00:00:01\n",
             2,
         );
     }

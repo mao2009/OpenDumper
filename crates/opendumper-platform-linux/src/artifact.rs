@@ -442,13 +442,20 @@ mod tests {
         let path = work.path().to_path_buf();
         fs::write(path.join("disc.bin"), b"payload").expect("file");
         fs::set_permissions(&path, fs::Permissions::from_mode(0o500)).expect("chmod");
-        let error = work.cleanup().expect_err("must fail");
+        let result = work.cleanup();
+        if path.exists() {
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).expect("chmod back");
+        }
+        let Err(error) = result else {
+            // root can remove a read-only directory, so the failure path is
+            // not observable there.
+            return;
+        };
         assert!(error.message().contains(&path.display().to_string()));
         assert!(
             path.exists(),
             "the reported directory is kept for inspection"
         );
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).expect("chmod back");
     }
 
     #[test]
