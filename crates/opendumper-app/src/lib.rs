@@ -27,7 +27,7 @@ pub use capability::{
     ObservedOutcome, Support, ToolAvailability, assess,
 };
 pub use doctor::{Check, CheckStatus, DoctorReport};
-pub use dump::{DiscDumper, DumpOptions, DumpProgress, DumpRequest, DumpResult};
+pub use dump::{DiscDumper, DumpFormat, DumpOptions, DumpProgress, DumpRequest, DumpResult};
 pub use identify::{
     DataTrack, DataTrackMode, FileImage, Identification, IdentificationEvidence,
     IdentificationStatus, ImageSource, MediaType, Platform, TrackEnd, identify, unavailable,

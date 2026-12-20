@@ -11,7 +11,7 @@
 | OS | Linux。開発・検証は Zorin OS 18.2 x86_64 で実施。他のディストリビューションは未検証。 |
 | CPU | x86_64 (初期対象)。aarch64 は未対応。 |
 | Rust | 1.88 以上 (MSRV)、Rust Edition 2024。 |
-| 外部ツール | cdrdao (吸い出し)。OpenDumper には同梱しない。 |
+| 外部ツール | cdrdao (吸い出し)。CUE 出力には toc2cue (cdrdao パッケージ)。OpenDumper には同梱しない。 |
 | 光学ドライブ | MMC 準拠の CD 読み取り可能ドライブ。検証済みは `/dev/sr0` の hp HLDS DVDRW GUD1N (LD04)。 |
 | 権限 | root は原則不要。`/dev/sr0` を読めること (例: `cdrom` グループ)。 |
 | 対応媒体 | CD-ROM、CD-DA、Mixed Mode CD を実装。**実媒体で検証済みなのは Mixed Mode の 1 媒体のみ**。CD-ROM / CD-DA は合成テストのみ。PC Engine CD-ROM² 系と PS1 が対象。DVD/Blu-ray は未対応。 |
@@ -103,7 +103,7 @@ opendumper dump \
 | `--timeout-seconds N` | 1〜86400 (既定 1800) |
 | `--cdrdao PATH` | cdrdao の明示パス。信頼できる運用者入力のみ |
 
-`bin-cue` と `chd` は `NOT_IMPLEMENTED`。
+`bin-cue` は `toc2cue` を用いて実装済み（TOC との意味的同等性を検証）。`chd` は `NOT_IMPLEMENTED`。
 
 ### 3.3 保存済みイメージの解析
 

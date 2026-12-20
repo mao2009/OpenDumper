@@ -23,6 +23,7 @@
 | `identify --source SRC` | 媒体識別 | スタブ |
 | `plan --drive PATH` | 書き込みなしの計画表示 | スタブ |
 | `dump --drive PATH --format bin-toc --output DIR` | cdrdao による吸い出し | MVP 実装。実媒体 (Mixed Mode 1 媒体) で成功 |
+| `dump --drive PATH --format bin-cue --output DIR` | TOC/BIN + toc2cue による CUE/BIN 出力 | 実装。TOC/CUE の意味的同等性を検証 |
 | `status JOB_ID` | ジョブ状態 | スタブ |
 | `cancel JOB_ID` | キャンセル | スタブ |
 | `resume JOB_ID` | 再開 | スタブ |
@@ -135,6 +136,7 @@ opendumper --json drives
 opendumper inspect --drive /dev/sr0
 opendumper dump --drive /dev/sr0 --format bin-toc --output ./out/game
 opendumper dump --drive /dev/sr0 --format bin-toc --output ./out/game --subchannel --read-speed 8
+opendumper dump --drive /dev/sr0 --format bin-cue --output ./out/game-cue
 opendumper --json dump --drive /dev/sr0 --format bin-toc --output ./out/game
 opendumper verify game.cue
 opendumper convert game.cue --format chd --output game.chd
@@ -155,8 +157,12 @@ opendumper mcp serve
 | `--read-speed N` | 読み取り速度 |
 | `--timeout-seconds N` | バックエンドのタイムアウト (既定 1800、範囲 1〜86400) |
 | `--cdrdao PATH` | cdrdao 実行ファイル。省略時は PATH から検出。信頼できる運用者入力であり、MCP クライアント等の値を渡してはならない |
+| `--toc2cue PATH` | CUE 出力時の toc2cue。省略時は PATH から検出 |
 
-- 出力は cdrdao の TOC + BIN。CUE はまだ生成しない (`bin-cue` は `NOT_IMPLEMENTED`)。
+- `bin-toc` は cdrdao の TOC + BIN。
+- `bin-cue` は TOC/BIN に加えて `toc2cue` で CUE を生成する。CUE は TOC とトラック数・モード・開始位置・pregap を比較して検証する。
+- `bin-cue` は `toc2cue` (cdrdao パッケージ) を必要とする。`bin-toc` は不要。
+- toc2cue は音声トラックのバイトオーダーに関する警告を出す。BIN は変更せず、記録・編集用途の制約として扱う。
 - cdrdao の終了コード 0 だけでは成功にしない。TOC のトラックと DATAFILE 参照を検証し、
   上書きなしで確定する。
 - 品質は `READ_COMPLETE` であり `VERIFIED` ではない。C2・オフセット・Redump 照合は未実施。

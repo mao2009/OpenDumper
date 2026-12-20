@@ -11,10 +11,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use opendumper_app::{
-    CancelToken, CommandSpec, DataTrack, DataTrackMode, DiscDumper, DumpProgress, DumpRequest,
-    DumpResult, ExecutablePolicy, FileImage, Identification, IdentificationStatus, MediaType,
-    OutputPolicy, ProcessLimits, ProcessOutput, ProcessRunner, ResolvedExecutable, TrackEnd,
-    identify, plan_output, run_checked, unavailable,
+    CancelToken, CommandSpec, DataTrack, DataTrackMode, DiscDumper, DumpFormat, DumpProgress,
+    DumpRequest, DumpResult, ExecutablePolicy, FileImage, Identification, IdentificationStatus,
+    MediaType, OutputPolicy, ProcessLimits, ProcessOutput, ProcessRunner, ResolvedExecutable,
+    TrackEnd, identify, plan_output, run_checked, unavailable,
 };
 use opendumper_core::{ErrorCode, OpenDumperError, QualityState};
 use sha2::{Digest, Sha256};
@@ -57,6 +57,37 @@ pub fn detect_cdrdao(explicit: Option<&Path>) -> Result<PathBuf, OpenDumperError
     ))
 }
 
+/// Locate toc2cue. An explicit path wins; otherwise PATH is searched.
+///
+/// The explicit path is trusted operator configuration.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::Unsupported`] when toc2cue is not found.
+pub fn detect_toc2cue(explicit: Option<&Path>) -> Result<PathBuf, OpenDumperError> {
+    if let Some(path) = explicit {
+        return Ok(path.to_path_buf());
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        for directory in std::env::split_paths(&path) {
+            let candidate = directory.join("toc2cue");
+            if is_executable_file(&candidate) {
+                return Ok(candidate);
+            }
+        }
+    }
+    for candidate in ["/usr/bin/toc2cue", "/usr/local/bin/toc2cue"] {
+        let candidate = PathBuf::from(candidate);
+        if is_executable_file(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(OpenDumperError::new(
+        ErrorCode::Unsupported,
+        "toc2cue was not found; install cdrdao or pass its path",
+    ))
+}
+
 fn is_executable_file(path: &Path) -> bool {
     let Ok(metadata) = fs::metadata(path) else {
         return false;
@@ -78,6 +109,7 @@ fn is_executable_file(path: &Path) -> bool {
 /// cdrdao-backed dumper.
 pub struct CdrdaoDumper {
     executable: ResolvedExecutable,
+    toc2cue: Option<ResolvedExecutable>,
     runner: LinuxProcessRunner,
     version: String,
 }
@@ -107,15 +139,61 @@ impl CdrdaoDumper {
         let version = probe_version(runner, &executable)?;
         Ok(Self {
             executable,
+            toc2cue: None,
             runner,
             version,
         })
+    }
+
+    /// Attach the toc2cue executable used for CUE output.
+    #[must_use]
+    pub fn with_toc2cue(mut self, toc2cue: ResolvedExecutable) -> Self {
+        self.toc2cue = Some(toc2cue);
+        self
     }
 
     /// Detected cdrdao version string.
     #[must_use]
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    fn convert_to_cue(
+        &self,
+        toc_path: &Path,
+        cue_path: &Path,
+        timeout: Duration,
+    ) -> Result<(), OpenDumperError> {
+        let toc2cue = self.toc2cue.as_ref().ok_or_else(|| {
+            OpenDumperError::new(
+                ErrorCode::Unsupported,
+                "toc2cue is required for --format bin-cue",
+            )
+        })?;
+        let spec = CommandSpec::new(toc2cue.clone())
+            .arg(toc_path.as_os_str().to_os_string())
+            .arg(cue_path.as_os_str().to_os_string());
+        let limits = ProcessLimits::new(timeout, OUTPUT_CAP)?;
+        let validator = |_output: &ProcessOutput| match fs::metadata(cue_path) {
+            Ok(metadata) if metadata.is_file() && metadata.len() > 0 => Ok(()),
+            _ => Err(OpenDumperError::new(
+                ErrorCode::Io,
+                "toc2cue did not produce a non-empty CUE file",
+            )),
+        };
+        run_checked(&self.runner, &spec, limits, &CancelToken::new(), &validator).map_err(
+            |failure| {
+                let stderr = tail(&String::from_utf8_lossy(failure.output().stderr()), 1000);
+                OpenDumperError::new(
+                    failure.error().code(),
+                    format!(
+                        "toc2cue failed: {}; stderr: {stderr}",
+                        failure.error().message()
+                    ),
+                )
+            },
+        )?;
+        Ok(())
     }
 }
 
@@ -165,6 +243,7 @@ fn probe_version(
 }
 
 impl DiscDumper for CdrdaoDumper {
+    #[allow(clippy::too_many_lines)] // One linear dump sequence with explicit failure branches.
     fn dump(
         &self,
         request: &DumpRequest,
@@ -214,6 +293,23 @@ impl DiscDumper for CdrdaoDumper {
                 let (track_count, data_bytes, validated_data) =
                     validate_artifact(&toc_path, &data_path)?;
                 let data_sha256 = sha256(&validated_data)?;
+                let mut cue_path = None;
+                if request.format() == DumpFormat::BinCue {
+                    let cue = work.path().join("disc.cue");
+                    self.convert_to_cue(&toc_path, &cue, options.timeout())?;
+                    let after = sha256(&validated_data)?;
+                    if after != data_sha256 {
+                        return Err(OpenDumperError::new(
+                            ErrorCode::Io,
+                            "the data file changed during CUE conversion",
+                        ));
+                    }
+                    validate_cue(&toc_path, &cue, &validated_data)?;
+                    progress(DumpProgress::CueValidated {
+                        path: plan.path().join("disc.cue"),
+                    });
+                    cue_path = Some(plan.path().join("disc.cue"));
+                }
                 progress(DumpProgress::ArtifactValidated {
                     track_count,
                     data_bytes,
@@ -242,6 +338,7 @@ impl DiscDumper for CdrdaoDumper {
                     backend: "cdrdao".to_string(),
                     backend_version: self.version.clone(),
                     toc_path: plan.path().join("disc.toc"),
+                    cue_path,
                     data_path: plan.path().join("disc.bin"),
                     track_count,
                     data_bytes,
@@ -485,6 +582,281 @@ fn identify_best_effort(toc_path: &Path, data_path: &Path) -> Identification {
         analysis.data_track.as_ref(),
         analysis.media_type,
     )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrackFormat {
+    Audio,
+    Mode1Raw,
+    Mode2Raw,
+}
+
+impl TrackFormat {
+    fn from_toc(mode: &str) -> Result<Self, OpenDumperError> {
+        if mode.starts_with("AUDIO") {
+            Ok(Self::Audio)
+        } else if mode.starts_with("MODE1_RAW") {
+            Ok(Self::Mode1Raw)
+        } else if mode.starts_with("MODE2_RAW") {
+            Ok(Self::Mode2Raw)
+        } else {
+            Err(invalid(
+                "TOC track mode cannot be represented in the MVP CUE contract",
+            ))
+        }
+    }
+
+    fn from_cue(mode: &str) -> Result<Self, OpenDumperError> {
+        match mode {
+            "AUDIO" => Ok(Self::Audio),
+            "MODE1/2352" => Ok(Self::Mode1Raw),
+            "MODE2/2352" => Ok(Self::Mode2Raw),
+            _ => Err(invalid(
+                "CUE track mode is not supported by the MVP contract",
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TocTrackInfo {
+    format: TrackFormat,
+    start_frame: u64,
+    pregap: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CueTrackInfo {
+    format: TrackFormat,
+    start_frame: u64,
+    pregap: u64,
+}
+
+fn parse_toc_tracks(path: &Path) -> Result<Vec<TocTrackInfo>, OpenDumperError> {
+    let text = fs::read_to_string(path)?;
+    let mut tracks = Vec::new();
+    let mut current: Option<(TrackFormat, Option<u64>, u64)> = None; // format, start, pregap
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        if let Some(mode) = line.strip_prefix("TRACK ") {
+            if let Some((format, start, pregap)) = current.take() {
+                tracks.push(TocTrackInfo {
+                    format,
+                    start_frame: start.ok_or_else(|| invalid("TOC track has no file start"))?,
+                    pregap,
+                });
+            }
+            current = Some((TrackFormat::from_toc(mode)?, None, 0));
+            continue;
+        }
+        let Some((format, start, pregap)) = current.as_mut() else {
+            continue;
+        };
+        if let Some(value) = line.strip_prefix("START ") {
+            *pregap = parse_msf(value.trim())?;
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("PREGAP ") {
+            *pregap = parse_msf(value.trim())?;
+            continue;
+        }
+        let Some((kind, rest)) = split_reference(line) else {
+            continue;
+        };
+        let (name, rest) = quoted_name(rest)?;
+        let _ = name;
+        let rest = rest.split("//").next().unwrap_or(rest);
+        let tokens: Vec<&str> = rest.split_whitespace().collect();
+        let offset = tokens
+            .iter()
+            .find_map(|token| token.strip_prefix('#'))
+            .map_or(Ok(0_u64), |value| {
+                value
+                    .parse::<u64>()
+                    .map_err(|_| invalid("invalid byte offset in TOC"))
+            })?;
+        if !offset.is_multiple_of(2352) {
+            return Err(invalid("TOC file offset is not sector aligned"));
+        }
+        let mut start_frame = offset / 2352;
+        if kind == ReferenceKind::Audio {
+            // FILE/AUDIOFILE: the first non-# token is a sample start.
+            if let Some(token) = tokens.iter().find(|token| !token.starts_with('#')) {
+                let frames = if token.contains(':') {
+                    parse_msf(token)?
+                } else {
+                    let value = token
+                        .parse::<u64>()
+                        .map_err(|_| invalid("invalid TOC sample start"))?;
+                    if value != 0 {
+                        return Err(invalid(
+                            "non-zero scalar audio sample starts are not supported",
+                        ));
+                    }
+                    0
+                };
+                start_frame = start_frame
+                    .checked_add(frames)
+                    .ok_or_else(|| invalid("TOC track start overflows"))?;
+            }
+        }
+        if start.is_none() {
+            *start = Some(start_frame);
+        }
+        let _ = format;
+    }
+    if let Some((format, start, pregap)) = current.take() {
+        tracks.push(TocTrackInfo {
+            format,
+            start_frame: start.ok_or_else(|| invalid("TOC track has no file start"))?,
+            pregap,
+        });
+    }
+    Ok(tracks)
+}
+
+fn parse_cue_tracks(
+    path: &Path,
+    expected_data: &Path,
+    data_size: u64,
+) -> Result<Vec<CueTrackInfo>, OpenDumperError> {
+    let text = fs::read_to_string(path)?;
+    let base = fs::canonicalize(path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let expected_data = fs::canonicalize(expected_data)?;
+    let mut tracks = Vec::new();
+    let mut current: Option<(TrackFormat, Option<u64>, Option<u64>, u64)> = None; // format, index00, index01, pregap
+    let mut files = 0_usize;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("FILE ") {
+            let (name, rest) = quoted_name(rest)?;
+            let name = Path::new(name);
+            if name.is_absolute()
+                || name
+                    .components()
+                    .any(|component| matches!(component, std::path::Component::ParentDir))
+            {
+                return Err(invalid("CUE file reference is not a safe relative path"));
+            }
+            let path = fs::canonicalize(base.join(name))?;
+            if !path.starts_with(&base) || path != expected_data {
+                return Err(invalid("CUE references an unexpected data file"));
+            }
+            if !rest.trim_start().starts_with("BINARY") {
+                return Err(invalid("CUE file type is not BINARY"));
+            }
+            files += 1;
+            if files > 1 {
+                return Err(invalid(
+                    "multiple CUE files are not supported by the MVP contract",
+                ));
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("TRACK ") {
+            if let Some((format, index00, index01, pregap)) = current.take() {
+                tracks.push(finish_cue_track(format, index00, index01, pregap)?);
+            }
+            let mut parts = rest.split_whitespace();
+            let _number = parts
+                .next()
+                .ok_or_else(|| invalid("CUE track number is missing"))?;
+            let mode = parts
+                .next()
+                .ok_or_else(|| invalid("CUE track mode is missing"))?;
+            current = Some((TrackFormat::from_cue(mode)?, None, None, 0));
+            continue;
+        }
+        let Some((_format, index00, index01, pregap)) = current.as_mut() else {
+            return Err(invalid("CUE statement outside a track"));
+        };
+        if let Some(value) = line.strip_prefix("INDEX 00 ") {
+            *index00 = Some(parse_msf(value.trim())?);
+        } else if let Some(value) = line.strip_prefix("INDEX 01 ") {
+            *index01 = Some(parse_msf(value.trim())?);
+        } else if let Some(value) = line.strip_prefix("PREGAP ") {
+            *pregap = parse_msf(value.trim())?;
+        } else if line.starts_with("POSTGAP ") {
+            return Err(invalid("POSTGAP is not supported by the MVP contract"));
+        }
+    }
+    if let Some((format, index00, index01, pregap)) = current.take() {
+        tracks.push(finish_cue_track(format, index00, index01, pregap)?);
+    }
+    if files != 1 {
+        return Err(invalid("CUE must reference exactly one BINARY file"));
+    }
+    for track in &tracks {
+        let end = track
+            .start_frame
+            .checked_mul(2352)
+            .ok_or_else(|| invalid("CUE track position overflows"))?;
+        if end > data_size {
+            return Err(invalid(
+                "CUE track position is past the end of the data file",
+            ));
+        }
+    }
+    Ok(tracks)
+}
+
+fn finish_cue_track(
+    format: TrackFormat,
+    index00: Option<u64>,
+    index01: Option<u64>,
+    pregap: u64,
+) -> Result<CueTrackInfo, OpenDumperError> {
+    let start_frame = index01.ok_or_else(|| invalid("CUE track has no INDEX 01"))?;
+    if let Some(index00) = index00 {
+        if index00 > start_frame {
+            return Err(invalid("CUE INDEX 00 is after INDEX 01"));
+        }
+        if pregap != 0 {
+            return Err(invalid("CUE track has both PREGAP and INDEX 00"));
+        }
+        return Ok(CueTrackInfo {
+            format,
+            start_frame,
+            pregap: start_frame - index00,
+        });
+    }
+    Ok(CueTrackInfo {
+        format,
+        start_frame,
+        pregap,
+    })
+}
+
+fn validate_cue(
+    toc_path: &Path,
+    cue_path: &Path,
+    expected_data: &Path,
+) -> Result<(), OpenDumperError> {
+    let data_size = fs::metadata(expected_data)?.len();
+    let toc = parse_toc_tracks(toc_path)?;
+    let cue = parse_cue_tracks(cue_path, expected_data, data_size)?;
+    if toc.len() != cue.len() {
+        return Err(invalid("TOC and CUE have different track counts"));
+    }
+    for (index, (toc, cue)) in toc.iter().zip(cue.iter()).enumerate() {
+        let number = index + 1;
+        if toc.format != cue.format {
+            return Err(invalid(&format!("TOC/CUE track {number} mode differs")));
+        }
+        if toc.start_frame != cue.start_frame {
+            return Err(invalid(&format!("TOC/CUE track {number} start differs")));
+        }
+        if toc.pregap != cue.pregap {
+            return Err(invalid(&format!("TOC/CUE track {number} pregap differs")));
+        }
+    }
+    Ok(())
 }
 
 fn validate_artifact(
@@ -857,6 +1229,10 @@ mod tests {
         no_data_ref: PathBuf,
         valid_mixed: PathBuf,
         bad_version: PathBuf,
+        toc2cue_ok: PathBuf,
+        toc2cue_fail: PathBuf,
+        toc2cue_mismatch: PathBuf,
+        toc2cue_corrupt: PathBuf,
         zero_only: PathBuf,
         silence_only: PathBuf,
         mixed_refs: PathBuf,
@@ -955,6 +1331,29 @@ exit 0"#
             let bad_version = r#"echo "Cdrdao version 1.2.3" >&2
 exit 2"#
                 .to_string();
+            let toc2cue_ok = r#"dir=$(dirname "$1")
+cat > "$2" <<'CUE'
+FILE "disc.bin" BINARY
+  TRACK 01 MODE1/2352
+    INDEX 01 00:00:00
+CUE
+exit 0"#;
+            let toc2cue_fail = r#"echo "simulated toc2cue failure" >&2
+exit 1"#;
+            let toc2cue_mismatch = r#"cat > "$2" <<'CUE'
+FILE "disc.bin" BINARY
+  TRACK 01 MODE1/2352
+    INDEX 01 00:00:01
+CUE
+exit 0"#;
+            let toc2cue_corrupt = r#"dir=$(dirname "$1")
+printf 'x' >> "$dir/disc.bin"
+cat > "$2" <<'CUE'
+FILE "disc.bin" BINARY
+  TRACK 01 MODE1/2352
+    INDEX 01 00:00:00
+CUE
+exit 0"#;
             let zero_only = ref_fixture("TRACK MODE1_RAW\nZERO MODE1_RAW 00:00:01", "");
             let silence_only = ref_fixture("TRACK AUDIO\nSILENCE 00:00:01", "");
             let mixed_refs = ref_fixture(
@@ -1025,6 +1424,10 @@ exit 0"#
                 no_data_ref: write("no_data_ref", &no_data_ref),
                 valid_mixed: write("valid_mixed", &valid_mixed),
                 bad_version: write("bad_version", &bad_version),
+                toc2cue_ok: write("toc2cue_ok", toc2cue_ok),
+                toc2cue_fail: write("toc2cue_fail", toc2cue_fail),
+                toc2cue_mismatch: write("toc2cue_mismatch", toc2cue_mismatch),
+                toc2cue_corrupt: write("toc2cue_corrupt", toc2cue_corrupt),
                 zero_only: write("zero_only", &zero_only),
                 silence_only: write("silence_only", &silence_only),
                 mixed_refs: write("mixed_refs", &mixed_refs),
@@ -1106,6 +1509,75 @@ exit 0"#
         let result = result.expect("dump");
         assert_eq!(result.track_count, 2);
         assert_eq!(result.data_bytes, 4704);
+    }
+
+    fn run_cue_dump(
+        name: &str,
+        toc2cue: Option<&Path>,
+    ) -> (Scratch, Result<DumpResult, OpenDumperError>) {
+        let scratch = Scratch::new(name);
+        let mut dumper = CdrdaoDumper::new(fake_cdrdao(&fixtures().success)).expect("dumper");
+        if let Some(script) = toc2cue {
+            dumper = dumper.with_toc2cue(fake_cdrdao(script));
+        }
+        let output = scratch.path().join("out");
+        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
+        let request = DumpRequest::new("/dev/sr0", &output).with_format(DumpFormat::BinCue);
+        let result = dumper.dump(&request, &policy, &mut |_| {});
+        (scratch, result)
+    }
+
+    #[test]
+    fn cue_output_is_generated_and_validated() {
+        let (scratch, result) = run_cue_dump("cue-ok", Some(&fixtures().toc2cue_ok));
+        let result = result.expect("cue dump");
+        let cue = result.cue_path.expect("cue path");
+        assert!(cue.is_file());
+        assert!(result.toc_path.is_file());
+        assert!(result.data_path.is_file());
+        assert!(scratch.path().join("out").is_dir());
+    }
+
+    #[test]
+    fn cue_output_requires_toc2cue() {
+        let (scratch, result) = run_cue_dump("cue-missing", None);
+        let error = result.expect_err("must fail");
+        assert_eq!(error.code(), ErrorCode::Unsupported);
+        assert!(!scratch.path().join("out").exists());
+    }
+
+    #[test]
+    fn toc2cue_failure_is_not_success() {
+        let (scratch, result) = run_cue_dump("cue-fail", Some(&fixtures().toc2cue_fail));
+        let error = result.expect_err("must fail");
+        assert!(error.message().contains("simulated toc2cue failure"));
+        assert!(!scratch.path().join("out").exists());
+    }
+
+    #[test]
+    fn cue_toc_mismatch_is_rejected() {
+        let (scratch, result) = run_cue_dump("cue-mismatch", Some(&fixtures().toc2cue_mismatch));
+        let error = result.expect_err("must fail");
+        assert_eq!(error.code(), ErrorCode::InvalidArgument);
+        assert!(!scratch.path().join("out").exists());
+    }
+
+    #[test]
+    fn cue_conversion_that_changes_the_bin_is_rejected() {
+        let (scratch, result) = run_cue_dump("cue-corrupt", Some(&fixtures().toc2cue_corrupt));
+        let error = result.expect_err("must fail");
+        assert_eq!(error.code(), ErrorCode::Io);
+        assert!(!scratch.path().join("out").exists());
+    }
+
+    #[test]
+    #[ignore = "set OPD_EXTERNAL_TOC/BIN/CUE to validate an external artifact"]
+    fn validates_an_external_real_media_cue() {
+        let toc = std::env::var("OPD_EXTERNAL_TOC").expect("OPD_EXTERNAL_TOC");
+        let bin = std::env::var("OPD_EXTERNAL_BIN").expect("OPD_EXTERNAL_BIN");
+        let cue = std::env::var("OPD_EXTERNAL_CUE").expect("OPD_EXTERNAL_CUE");
+        validate_cue(Path::new(&toc), Path::new(&cue), Path::new(&bin))
+            .expect("external CUE must match the TOC");
     }
 
     #[test]

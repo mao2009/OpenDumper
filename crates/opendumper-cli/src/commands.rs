@@ -1,12 +1,12 @@
 //! Command dispatch and exit-code mapping.
 
 use opendumper_app::{
-    AppService, CheckStatus, DiscDumper, DumpOptions, DumpProgress, DumpRequest, FileImage,
-    OutputPolicy, identify, unavailable,
+    AppService, CheckStatus, DiscDumper, DumpFormat, DumpOptions, DumpProgress, DumpRequest,
+    ExecutablePolicy, FileImage, OutputPolicy, identify, unavailable,
 };
 use opendumper_core::{ErrorCode, OpenDumperError};
 use opendumper_platform_linux::LinuxDriveEnumerator;
-use opendumper_platform_linux::cdrdao::{CdrdaoDumper, analyze_toc};
+use opendumper_platform_linux::cdrdao::{CdrdaoDumper, analyze_toc, detect_toc2cue};
 
 use crate::cli::{Cli, Command, DumpArgs, ImageFormat, InspectArgs};
 use crate::output;
@@ -52,6 +52,9 @@ fn print_progress(event: &DumpProgress) {
         } => {
             eprintln!("artifact validated: {track_count} track(s), {data_bytes} bytes");
         }
+        DumpProgress::CueValidated { path } => {
+            eprintln!("cue validated: {}", path.display());
+        }
         DumpProgress::Committed { path } => {
             eprintln!("committed: {}", path.display());
         }
@@ -75,11 +78,15 @@ fn print_dump_result(result: &opendumper_app::DumpResult) {
 }
 
 fn run_dump(cli: &Cli, args: &DumpArgs) -> Result<i32, OpenDumperError> {
-    if args.format != ImageFormat::BinToc {
-        let service = AppService::new(LinuxDriveEnumerator, env!("CARGO_PKG_VERSION"));
-        service.not_implemented(&format!("dump --format {}", format_name(args.format)))?;
-        return Ok(0);
-    }
+    let format = match args.format {
+        ImageFormat::BinToc => DumpFormat::BinToc,
+        ImageFormat::BinCue => DumpFormat::BinCue,
+        ImageFormat::Chd => {
+            let service = AppService::new(LinuxDriveEnumerator, env!("CARGO_PKG_VERSION"));
+            service.not_implemented(&format!("dump --format {}", format_name(args.format)))?;
+            return Ok(0);
+        }
+    };
     let output = args.output.clone().ok_or_else(|| {
         OpenDumperError::new(ErrorCode::InvalidArgument, "dump requires --output")
     })?;
@@ -95,14 +102,21 @@ fn run_dump(cli: &Cli, args: &DumpArgs) -> Result<i32, OpenDumperError> {
         args.allow_root.clone()
     };
     let policy = OutputPolicy::new(roots);
-    let dumper = CdrdaoDumper::detect(args.cdrdao.as_deref())?;
+    let mut dumper = CdrdaoDumper::detect(args.cdrdao.as_deref())?;
+    if format == DumpFormat::BinCue {
+        let path = detect_toc2cue(args.toc2cue.as_deref())?;
+        let executable = ExecutablePolicy::new([path.clone()]).resolve(&path)?;
+        dumper = dumper.with_toc2cue(executable);
+    }
     let mut options = DumpOptions::new()
         .with_subchannel(args.subchannel)
         .with_timeout(std::time::Duration::from_secs(args.timeout_seconds));
     if let Some(speed) = args.read_speed {
         options = options.with_read_speed(speed);
     }
-    let request = DumpRequest::new(&args.drive, output).with_options(options);
+    let request = DumpRequest::new(&args.drive, output)
+        .with_options(options)
+        .with_format(format);
     let mut progress = |event: DumpProgress| {
         if !cli.json {
             print_progress(&event);
