@@ -1,7 +1,5 @@
 # OpenDumper v0.1.0
 
-> 状態: v0.1.0 リリース候補。公開予定日: **2026-12-21 (JST)**。公開は Owner の個別承認後。
-
 OpenDumper v0.1.0 is the first MVP release: a Linux CLI that preserves optical
 discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
 
@@ -39,7 +37,7 @@ opendumper-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 SHA256SUMS
 ```
 
-`SHA256SUMS` is published with the archive. Not provided: deb/rpm packages,
+`SHA256SUMS` is distributed with the archive. Not provided: deb/rpm packages,
 architectures other than x86_64, cryptographic signatures and an SBOM.
 
 ## Install the binary
