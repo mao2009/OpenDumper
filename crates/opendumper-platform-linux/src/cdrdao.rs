@@ -13,8 +13,8 @@ use std::time::Duration;
 use opendumper_app::{
     CancelToken, CommandSpec, DataTrack, DataTrackMode, DiscDumper, DumpProgress, DumpRequest,
     DumpResult, ExecutablePolicy, FileImage, Identification, IdentificationStatus, MediaType,
-    OutputPolicy, ProcessLimits, ProcessOutput, ProcessRunner, ResolvedExecutable, identify,
-    plan_output, run_checked, unavailable,
+    OutputPolicy, ProcessLimits, ProcessOutput, ProcessRunner, ResolvedExecutable, TrackEnd,
+    identify, plan_output, run_checked, unavailable,
 };
 use opendumper_core::{ErrorCode, OpenDumperError, QualityState};
 use sha2::{Digest, Sha256};
@@ -283,6 +283,13 @@ pub struct TocAnalysis {
 
 /// Read a TOC and extract the first data track and media type.
 ///
+#[derive(Debug)]
+struct TrackStart {
+    number: u8,
+    offset: Option<u64>,
+    file: PathBuf,
+}
+
 /// This is read-only and parses the same TOC text as the artifact validator.
 ///
 /// # Errors
@@ -302,8 +309,8 @@ pub fn analyze_toc(toc_path: &Path) -> Result<TocAnalysis, OpenDumperError> {
     let mut current_data_mode = DataTrackMode::Unknown;
     let mut audio_tracks = 0_usize;
     let mut data_tracks = 0_usize;
-    let mut track_starts: Vec<(u8, u64)> = Vec::new();
-    let mut data_start: Option<(u8, u64, DataTrackMode)> = None;
+    let mut starts: Vec<TrackStart> = Vec::new();
+    let mut data_start: Option<(u8, u64, DataTrackMode, PathBuf, Option<u64>)> = None;
     let mut data_file = None;
 
     for line in text.lines() {
@@ -338,26 +345,6 @@ pub fn analyze_toc(toc_path: &Path) -> Result<TocAnalysis, OpenDumperError> {
         };
         let (name, rest) = quoted_name(rest)?;
         let rest = rest.split("//").next().unwrap_or(rest);
-        let offset = rest
-            .split_whitespace()
-            .find_map(|token| token.strip_prefix('#'))
-            .map_or(Ok(0_u64), |value| {
-                value
-                    .parse::<u64>()
-                    .map_err(|_| invalid("invalid byte offset in TOC"))
-            })?;
-        if !track_starts
-            .iter()
-            .any(|(number, _)| *number == current_number)
-        {
-            track_starts.push((current_number, offset));
-        }
-        if current_mode != Some(TrackMode::Data)
-            || data_start.is_some()
-            || kind != ReferenceKind::Data
-        {
-            continue;
-        }
         let name = Path::new(name);
         if name.is_absolute()
             || name
@@ -370,18 +357,94 @@ pub fn analyze_toc(toc_path: &Path) -> Result<TocAnalysis, OpenDumperError> {
         if !path.starts_with(&base) {
             return Err(invalid("TOC data reference escapes the work directory"));
         }
-        data_start = Some((current_number, offset, current_data_mode));
-        data_file = Some(path);
+
+        let tokens: Vec<&str> = rest.split_whitespace().collect();
+        let hashed_offset = tokens
+            .iter()
+            .find_map(|token| token.strip_prefix('#'))
+            .map(|value| {
+                value
+                    .parse::<u64>()
+                    .map_err(|_| invalid("invalid byte offset in TOC"))
+            })
+            .transpose()?;
+        let track_offset = match hashed_offset {
+            Some(offset) => Some(offset),
+            None => match tokens.first() {
+                None | Some(&"0") => Some(0),
+                // A non-zero bare value may be a sample/byte position we do
+                // not model; do not use it as a boundary.
+                Some(_) => None,
+            },
+        };
+        if !starts.iter().any(|start| start.number == current_number) {
+            starts.push(TrackStart {
+                number: current_number,
+                offset: track_offset,
+                file: path.clone(),
+            });
+        }
+
+        if current_mode == Some(TrackMode::Data)
+            && kind == ReferenceKind::Data
+            && data_start.is_none()
+        {
+            let data_offset = hashed_offset.unwrap_or(0);
+            let length_token = if tokens.first().is_some_and(|token| token.starts_with('#')) {
+                tokens.get(1)
+            } else {
+                tokens.first()
+            };
+            let explicit_length = match length_token {
+                Some(token) => {
+                    Some(toc_bytes(token, ReferenceKind::Data)?).filter(|value| *value > 0)
+                }
+                None => None,
+            };
+            data_start = Some((
+                current_number,
+                data_offset,
+                current_data_mode,
+                path.clone(),
+                explicit_length,
+            ));
+            data_file = Some(path);
+        }
     }
 
-    let data_track = data_start.map(|(number, start, mode)| {
-        let end = track_starts
-            .iter()
-            .filter(|(track, offset)| *track != number && *offset > start)
-            .map(|(_, offset)| *offset)
-            .min();
-        DataTrack::new(number, start, mode).with_end_byte(end)
-    });
+    let data_track = match data_start {
+        Some((number, start, mode, file, explicit_length)) => {
+            let next = starts.iter().find(|track| track.number > number);
+            let end = match next {
+                None => match explicit_length.and_then(|length| start.checked_add(length)) {
+                    Some(end) => TrackEnd::Confirmed(end),
+                    None if explicit_length.is_some() => TrackEnd::Unknown,
+                    None => TrackEnd::FileEnd,
+                },
+                Some(next) => match next.offset {
+                    Some(next_offset) if next.file == file => {
+                        if next_offset <= start {
+                            TrackEnd::Unknown
+                        } else {
+                            match explicit_length {
+                                Some(length) if start.checked_add(length) == Some(next_offset) => {
+                                    TrackEnd::Confirmed(next_offset)
+                                }
+                                Some(_) => TrackEnd::Unknown,
+                                None => TrackEnd::Confirmed(next_offset),
+                            }
+                        }
+                    }
+                    _ => match explicit_length.and_then(|length| start.checked_add(length)) {
+                        Some(end) => TrackEnd::Confirmed(end),
+                        None => TrackEnd::Unknown,
+                    },
+                },
+            };
+            Some(DataTrack::new(number, start, mode).with_end(end))
+        }
+        None => None,
+    };
     let media_type = match (audio_tracks > 0, data_tracks > 0) {
         (true, true) => MediaType::MixedMode,
         (false, true) => MediaType::CdRom,
@@ -1059,7 +1122,7 @@ exit 0"#
         let analysis = analyze_toc(Path::new(&toc)).expect("layout");
         let track = analysis.data_track.expect("data track");
         assert_eq!(track.start_byte(), 8_104_992);
-        assert_eq!(track.end_byte(), Some(224_540_736));
+        assert_eq!(track.end(), TrackEnd::Confirmed(224_540_736));
         assert_eq!(track.mode(), DataTrackMode::Mode1Raw);
     }
 
@@ -1230,7 +1293,7 @@ exit 0"#
         let track = analysis.data_track.expect("data track");
         assert_eq!(track.number(), 2);
         assert_eq!(track.start_byte(), 2352);
-        assert_eq!(track.end_byte(), Some(4704));
+        assert_eq!(track.end(), TrackEnd::Confirmed(4704));
         assert_eq!(track.mode(), DataTrackMode::Mode2Raw);
     }
 
@@ -1239,13 +1302,13 @@ exit 0"#
         let scratch = Scratch::new("analyze-data");
         let toc = write_layout(
             &scratch,
-            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:01\n",
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #0 00:00:01\n",
         );
         let analysis = analyze_toc(&toc).expect("analysis");
         assert_eq!(analysis.media_type, MediaType::CdRom);
         let track = analysis.data_track.expect("data track");
         assert_eq!(track.start_byte(), 0);
-        assert_eq!(track.end_byte(), None);
+        assert_eq!(track.end(), TrackEnd::Confirmed(2352));
         assert_eq!(track.mode(), DataTrackMode::Mode1Raw);
     }
 
@@ -1278,9 +1341,72 @@ exit 0"#
 
         let toc = write_layout(
             &scratch,
-            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:01\n",
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #0 00:00:01\n",
         );
         let identification = identify_best_effort(&toc, &scratch.path().join("missing.bin"));
         assert_eq!(identification.status(), IdentificationStatus::Unknown);
+    }
+
+    #[test]
+    fn analyze_toc_unknown_when_next_track_offset_is_unknown() {
+        let scratch = Scratch::new("analyze-unknown");
+        let toc = write_layout(
+            &scratch,
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\"\nTRACK AUDIO\nFILE \"disc.bin\" 00:00:01\n",
+        );
+        let analysis = analyze_toc(&toc).expect("analysis");
+        assert_eq!(analysis.data_track.expect("data").end(), TrackEnd::Unknown);
+    }
+
+    #[test]
+    fn analyze_toc_unknown_on_offset_regression() {
+        let scratch = Scratch::new("analyze-regression");
+        let toc = write_layout(
+            &scratch,
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #4704 00:00:01\nTRACK AUDIO\nFILE \"disc.bin\" #0 00:00:01\n",
+        );
+        let analysis = analyze_toc(&toc).expect("analysis");
+        assert_eq!(analysis.data_track.expect("data").end(), TrackEnd::Unknown);
+    }
+
+    #[test]
+    fn analyze_toc_does_not_use_another_file_as_boundary() {
+        let scratch = Scratch::new("analyze-other-file");
+        fs::write(scratch.path().join("other.bin"), vec![0_u8; 2352]).expect("other");
+        let toc = write_layout(
+            &scratch,
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #0 00:00:01\nTRACK AUDIO\nFILE \"other.bin\" #9999 00:00:01\n",
+        );
+        let analysis = analyze_toc(&toc).expect("analysis");
+        // The explicit DATAFILE length is used; the other file's offset is not.
+        assert_eq!(
+            analysis.data_track.expect("data").end(),
+            TrackEnd::Confirmed(2352)
+        );
+    }
+
+    #[test]
+    fn analyze_toc_rejects_contradicting_length_and_boundary() {
+        let scratch = Scratch::new("analyze-contradiction");
+        let toc = write_layout(
+            &scratch,
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #0 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #2352 00:00:01\n",
+        );
+        let analysis = analyze_toc(&toc).expect("analysis");
+        assert_eq!(analysis.data_track.expect("data").end(), TrackEnd::Unknown);
+    }
+
+    #[test]
+    fn analyze_toc_uses_length_when_next_boundary_unknown() {
+        let scratch = Scratch::new("analyze-length");
+        let toc = write_layout(
+            &scratch,
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #0 00:00:01\nTRACK AUDIO\nFILE \"disc.bin\" 00:00:01\n",
+        );
+        let analysis = analyze_toc(&toc).expect("analysis");
+        assert_eq!(
+            analysis.data_track.expect("data").end(),
+            TrackEnd::Confirmed(2352)
+        );
     }
 }

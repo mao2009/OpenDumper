@@ -30,7 +30,7 @@ pub use doctor::{Check, CheckStatus, DoctorReport};
 pub use dump::{DiscDumper, DumpOptions, DumpProgress, DumpRequest, DumpResult};
 pub use identify::{
     DataTrack, DataTrackMode, FileImage, Identification, IdentificationEvidence,
-    IdentificationStatus, ImageSource, MediaType, Platform, identify, unavailable,
+    IdentificationStatus, ImageSource, MediaType, Platform, TrackEnd, identify, unavailable,
 };
 pub use mock::{MockBackend, MockScenario};
 pub use ports::{DriveEnumerator, DriveInfo};

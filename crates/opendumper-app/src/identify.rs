@@ -227,12 +227,24 @@ impl DataTrackMode {
     }
 }
 
+/// What is proven about the end of a data track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackEnd {
+    /// An exclusive end offset proven by a TOC boundary or explicit length.
+    Confirmed(u64),
+    /// This is the last track and the end of the image is its end.
+    FileEnd,
+    /// A later track exists but its boundary cannot be established.
+    Unknown,
+}
+
 /// First data track in the image.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DataTrack {
     number: u8,
     start_byte: u64,
-    end_byte: Option<u64>,
+    end: TrackEnd,
     mode: DataTrackMode,
 }
 
@@ -243,15 +255,15 @@ impl DataTrack {
         Self {
             number,
             start_byte,
-            end_byte: None,
+            end: TrackEnd::Unknown,
             mode,
         }
     }
 
-    /// Set a known exclusive end offset.
+    /// Set the proven end state.
     #[must_use]
-    pub const fn with_end_byte(mut self, end_byte: Option<u64>) -> Self {
-        self.end_byte = end_byte;
+    pub const fn with_end(mut self, end: TrackEnd) -> Self {
+        self.end = end;
         self
     }
 
@@ -267,10 +279,10 @@ impl DataTrack {
         self.start_byte
     }
 
-    /// Exclusive end offset when the TOC proves it.
+    /// What is proven about the end of the track.
     #[must_use]
-    pub const fn end_byte(&self) -> Option<u64> {
-        self.end_byte
+    pub const fn end(&self) -> TrackEnd {
+        self.end
     }
 
     /// Track mode.
@@ -673,30 +685,44 @@ fn read_user_sector(
         .mode()
         .user_data_offset()
         .ok_or_else(|| invalid("unknown user-data offset"))?;
-    let lba = u64::try_from(lba).map_err(|_| invalid("invalid LBA"))?;
-    let track_end = track.end_byte().unwrap_or_else(|| image.len());
+    let track_end = match track.end() {
+        TrackEnd::Confirmed(end) => end,
+        TrackEnd::FileEnd => image.len(),
+        TrackEnd::Unknown => return Err(invalid("track boundary is unknown")),
+    };
     if track_end <= track.start_byte() {
         return Err(invalid("track has no readable range"));
     }
-    let offset = track
+    let lba = u64::try_from(lba).map_err(|_| invalid("invalid LBA"))?;
+    let sector_start = track
         .start_byte()
         .checked_add(
             lba.checked_mul(sector_size)
                 .ok_or_else(|| invalid("LBA overflows"))?,
         )
-        .and_then(|value| value.checked_add(u64::try_from(user_offset).ok()?))
-        .ok_or_else(|| invalid("sector offset overflows"))?;
-    let read_end = offset
+        .ok_or_else(|| invalid("sector start overflows"))?;
+    let sector_end = sector_start
         .checked_add(sector_size)
         .ok_or_else(|| invalid("sector end overflows"))?;
-    if read_end > track_end {
-        return Err(invalid("read crosses a track boundary"));
+    let user_start = sector_start
+        .checked_add(u64::try_from(user_offset).map_err(|_| invalid("user offset overflows"))?)
+        .ok_or_else(|| invalid("user-data start overflows"))?;
+    let user_end = user_start
+        .checked_add(u64::try_from(USER_DATA).map_err(|_| invalid("user size overflows"))?)
+        .ok_or_else(|| invalid("user-data end overflows"))?;
+
+    if sector_end > track_end {
+        return Err(invalid("sector crosses the track boundary"));
     }
-    if read_end > image.len() {
-        return Err(invalid("read past the end of the image"));
+    if sector_end > image.len() {
+        return Err(invalid("sector crosses the image boundary"));
     }
+    if user_end > sector_end {
+        return Err(invalid("user data is outside the sector"));
+    }
+
     let mut sector = vec![0_u8; USER_DATA];
-    image.read_at(offset, &mut sector)?;
+    image.read_at(user_start, &mut sector)?;
     let mut data = [0_u8; USER_DATA];
     data.copy_from_slice(&sector);
     Ok(data)
@@ -748,7 +774,7 @@ mod tests {
     }
 
     fn raw_track(mode: DataTrackMode) -> DataTrack {
-        DataTrack::new(1, TRACK_START, mode)
+        DataTrack::new(1, TRACK_START, mode).with_end(TrackEnd::FileEnd)
     }
 
     fn write_user_sector_at(
@@ -975,7 +1001,7 @@ mod tests {
         let audio = 10_u64;
         let mut image = MemoryImage::new(usize::try_from((audio + 32) * 2352).unwrap());
         let track = DataTrack::new(2, audio * 2352, DataTrackMode::Mode2Raw)
-            .with_end_byte(Some((audio + 32) * 2352));
+            .with_end(TrackEnd::Confirmed((audio + 32) * 2352));
         write_ps1_at(&mut image, audio * 2352);
         let result = identify(&mut image, Some(&track), MediaType::MixedMode);
         assert_eq!(result.platform(), Platform::PlayStation);
@@ -987,7 +1013,7 @@ mod tests {
         let audio = 10_u64;
         let mut image = MemoryImage::new(usize::try_from((audio + 4) * 2352).unwrap());
         let track = DataTrack::new(2, audio * 2352, DataTrackMode::Mode1Raw)
-            .with_end_byte(Some((audio + 4) * 2352));
+            .with_end(TrackEnd::Confirmed((audio + 4) * 2352));
         let mut sector = [0_u8; USER_DATA];
         sector[0x20..0x20 + 23].copy_from_slice(b"PC Engine CD-ROM SYSTEM");
         write_user_sector_at(
@@ -1005,7 +1031,8 @@ mod tests {
     #[test]
     fn does_not_read_past_the_track_end() {
         let mut image = MemoryImage::new(20 * 2352);
-        let track = DataTrack::new(1, 0, DataTrackMode::Mode1Raw).with_end_byte(Some(10 * 2352));
+        let track =
+            DataTrack::new(1, 0, DataTrackMode::Mode1Raw).with_end(TrackEnd::Confirmed(10 * 2352));
         let mut sector = [0_u8; USER_DATA];
         sector[0x20..0x20 + 23].copy_from_slice(b"PC Engine CD-ROM SYSTEM");
         write_user_sector(&mut image, DataTrackMode::Mode1Raw, 10, &sector);
@@ -1016,7 +1043,8 @@ mod tests {
     #[test]
     fn root_extent_past_track_end_is_unknown() {
         let mut image = ps1_image(false);
-        let track = DataTrack::new(1, 0, DataTrackMode::Mode2Raw).with_end_byte(Some(18 * 2352));
+        let track =
+            DataTrack::new(1, 0, DataTrackMode::Mode2Raw).with_end(TrackEnd::Confirmed(18 * 2352));
         let result = identify(&mut image, Some(&track), MediaType::MixedMode);
         assert_eq!(result.status(), IdentificationStatus::Unknown);
     }
@@ -1079,5 +1107,69 @@ mod tests {
             serde_json::to_string(&IdentificationStatus::Unknown).unwrap(),
             "\"unknown\""
         );
+    }
+
+    #[test]
+    fn unknown_track_end_is_not_read() {
+        let mut image = pce_image();
+        let track = DataTrack::new(1, 0, DataTrackMode::Mode1Raw).with_end(TrackEnd::Unknown);
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.status(), IdentificationStatus::Unknown);
+    }
+
+    #[test]
+    fn file_end_uses_the_image_length() {
+        let mut image = pce_image();
+        let track = DataTrack::new(1, 0, DataTrackMode::Mode1Raw).with_end(TrackEnd::FileEnd);
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.platform(), Platform::PcEngineCdRom2);
+    }
+
+    #[test]
+    fn final_mode1_sector_at_exact_boundary_is_readable() {
+        let mut image = pce_image();
+        let track =
+            DataTrack::new(1, 0, DataTrackMode::Mode1Raw).with_end(TrackEnd::Confirmed(4 * 2352));
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.platform(), Platform::PcEngineCdRom2);
+    }
+
+    #[test]
+    fn final_mode2_sector_at_exact_boundary_is_readable() {
+        let mut image = MemoryImage::new(4 * 2352);
+        let mut sector = [0_u8; USER_DATA];
+        sector[0x20..0x20 + 23].copy_from_slice(b"PC Engine CD-ROM SYSTEM");
+        write_user_sector(&mut image, DataTrackMode::Mode2Raw, 1, &sector);
+        let track =
+            DataTrack::new(1, 0, DataTrackMode::Mode2Raw).with_end(TrackEnd::Confirmed(4 * 2352));
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.platform(), Platform::PcEngineCdRom2);
+    }
+
+    #[test]
+    fn one_byte_past_the_track_end_is_rejected() {
+        let mut image = pce_image();
+        let track = DataTrack::new(1, 0, DataTrackMode::Mode1Raw)
+            .with_end(TrackEnd::Confirmed(2 * 2352 - 1));
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.status(), IdentificationStatus::Unknown);
+    }
+
+    #[test]
+    fn one_byte_past_the_image_end_is_rejected() {
+        let mut image = pce_image();
+        image.0.truncate(2 * 2352 - 1);
+        let track = DataTrack::new(1, 0, DataTrackMode::Mode1Raw).with_end(TrackEnd::FileEnd);
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.status(), IdentificationStatus::Unknown);
+    }
+
+    #[test]
+    fn sector_offset_overflow_is_rejected() {
+        let mut image = pce_image();
+        let track = DataTrack::new(1, u64::MAX, DataTrackMode::Mode1Raw)
+            .with_end(TrackEnd::Confirmed(u64::MAX));
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.status(), IdentificationStatus::Unknown);
     }
 }

@@ -174,9 +174,12 @@ SCSI replay は具体的な必要性が確認されるまで実装しない (`do
 - ISO 9660 は PVD・root directory・SYSTEM.CNF の最小読み取りのみ。汎用パーサーではない。
   `opticaldiscs` の導入は CHD 依存等を伴うため、この限定用途では行っていない (OD-010 の範囲で再評価)。
 - 読み取りは `ImageSource` 経由で行い、BIN 全体をメモリに載せない。
-- `DataTrack` は開始位置に加えて TOC から確定できる終了位置を保持し、読み取りは
-  トラック境界と BIN 境界の両方で検証する。境界を確定できない場合は BIN 末尾を上限とし、
-  次トラックのデータを読まない。
+- `DataTrack` は開始位置に加えて終了状態 (`Confirmed` / `FileEnd` / `Unknown`) を保持する。
+  読み取りはトラック境界と BIN 境界の両方で検証する。
+  - 後続トラックの境界が確定できる場合は `Confirmed`。
+  - 最終トラックでファイル末尾が当該トラックに属すると確定できる場合は `FileEnd`。
+  - 後続トラックが存在するが境界を確定できない場合は `Unknown` とし、読み取らない。
+  別ファイルのオフセットを同一 BIN の境界として使わない。
 - `SYSTEM.CNF` は `key=value` として厳密に解析する。PS1 は `BOOT` が `cdrom:`、
   PS2 は `BOOT2` が `cdrom0:`。`BOOT_INVALID` 等の部分一致は使わず、
   `BOOT` と `BOOT2` の競合は PS1 と断定しない。
