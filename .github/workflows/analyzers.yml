@@ -1,7 +1,8 @@
-name: Analyzers (advisory)
+name: Analyzers
 
-# Advisory in Phase 0: not yet a required status check. Promotion is an Owner
-# decision. Failures stay visible; no `|| true` or continue-on-error.
+# Formal quality gate (Issue #3). Being listed as a required status check is a
+# repository setting that requires Owner approval; this workflow itself never
+# swallows a failure. No `|| true` or continue-on-error.
 
 on:
   pull_request:
@@ -27,13 +28,31 @@ env:
 
 jobs:
   analyzers:
-    name: Analyzers (advisory)
+    name: Analyzers
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Record analyzer context
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_SHA_VALUE: ${{ github.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p target/analyzer-reports
+          {
+            echo "event=$EVENT_NAME"
+            echo "checked_out_sha=$(git rev-parse HEAD)"
+            echo "github_sha=$GITHUB_SHA_VALUE"
+            echo "pr_head_sha=${PR_HEAD_SHA:-}"
+            echo "pr_base_sha=${PR_BASE_SHA:-}"
+            echo "analyzers_lock_sha256=$(sha256sum tools/analyzers/analyzers.lock | cut -d' ' -f1)"
+          } > target/analyzer-reports/context.txt
       - uses: dtolnay/rust-toolchain@stable
+      - name: Analyzer harness tests (offline)
+        run: python3 -m unittest discover -s tools/analyzers/tests -p 'test_*.py'
       - name: Cache cargo registry
         uses: actions/cache@v4
         with:

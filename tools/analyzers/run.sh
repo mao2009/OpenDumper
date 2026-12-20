@@ -671,6 +671,26 @@ classify_architecture() {
         diagnostics="-"
         # Exit 0 with unparseable JSON must not be trusted as PASS.
         if [[ "$code" -eq 0 ]]; then classify_error invalid-json; fi
+        return
+    fi
+    if [[ "$code" -eq 0 ]]; then
+        local baseline_code=0
+        if ! python3 "$REPO_ROOT/tools/analyzers/architecture_baseline.py"             --report "$out"             --baseline "$REPO_ROOT/tools/analyzers/architecture-baseline.json"             >"$out.baseline" 2>&1; then
+            baseline_code=$?
+        fi
+        case "$baseline_code" in
+            0) ;;
+            1)
+                status="INCOMPLETE_SCOPE"
+                kind="violation"
+                reason="new-unresolved-architecture-diagnostics"
+                ;;
+            *)
+                status="ERROR"
+                kind="error"
+                reason="architecture-baseline-error"
+                ;;
+        esac
     fi
 }
 
