@@ -49,11 +49,11 @@ checksum, extraction and staging all succeed.
 
 <!-- install-procedure-start -->
 ```bash
-gh release download "v$version" --pattern "$archive" --pattern "$sums"
 set -euo pipefail
 version=0.1.0                   # 検証する Release に合わせる
 archive="opendumper-$version-x86_64-unknown-linux-gnu.tar.gz"
 sums=SHA256SUMS
+gh release download "v$version" --pattern "$archive" --pattern "$sums"
 test -f "$archive"             # ダウンロード済みであること
 test -f "$sums"                # SHA256SUMS 欠落は中止
 pattern=${archive//./\\.}       # 正規表現のメタ文字をエスケープ

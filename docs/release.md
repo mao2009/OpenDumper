@@ -55,9 +55,9 @@ case $status in
 esac
 ```
 
-`Cargo.toml`、`Cargo.lock`、`opendumper --version`、`CHANGELOG.md`、
-`docs/release-notes-v<version>.md` が同じバージョンであることは
-`tools/release/package.sh` が最終確認する。
+`tools/release/package.sh` は workspace version と `opendumper --version` の一致、
+`CHANGELOG.md` の該当セクション、Release Notes ファイルの存在を確認する。
+`Cargo.lock` は `--locked` ビルドで固定される。
 
 ## 3. ローカル検証
 
@@ -242,9 +242,16 @@ rm -rf "$extract"
 ```bash
 set -euo pipefail
 target=x86_64-unknown-linux-gnu
+version=$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version = /{gsub(/[",]/,"",$3);print $3;exit}' Cargo.toml)
 cargo build --release --locked --target "$target"
 mkdir -p "$HOME/.local/bin"
-install -m 755 "target/$target/release/opendumper" "$HOME/.local/bin/opendumper"
+staged=$(mktemp "$HOME/.local/bin/.opendumper.XXXXXX")
+trap 'rm -f "$staged"' EXIT
+install -m 755 "target/$target/release/opendumper" "$staged"
+"$staged" --version | grep -qx "opendumper $version"
+"$staged" --help >/dev/null
+mv "$staged" "$HOME/.local/bin/opendumper"
+trap - EXIT
 "$HOME/.local/bin/opendumper" --version
 ```
 

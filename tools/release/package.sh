@@ -103,7 +103,7 @@ glibc_versions=$(printf '%s\n' "$objdump_output" | grep -o 'GLIBC_[0-9.]*' | sor
 glibc_token=$(printf '%s\n' "$glibc_versions" | tail -1)
 [ -n "$glibc_token" ] || die "cannot determine the required GLIBC symbol version"
 glibc=${glibc_token#GLIBC_}
-[[ "$glibc" =~ ^[0-9]+\.[0-9]+$ ]] || die "unparseable GLIBC version '$glibc_token'"
+[[ "$glibc" =~ ^[0-9]+(\.[0-9]+)+$ ]] || die "unparseable GLIBC version '$glibc_token'"
 lowest=$(printf '%s\n2.39\n' "$glibc" | sort -V | head -1)
 [ "$lowest" = "$glibc" ] || die "binary requires GLIBC_$glibc but v0.1.0 supports at most 2.39"
 printf 'toolchain: %s / %s\n' "$(rustc --version)" "$(cargo --version)"
