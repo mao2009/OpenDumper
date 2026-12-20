@@ -628,13 +628,24 @@ classify_quality_json() {
     if diagnostics_count="$(json_extract "$out" value summary.counts.errors 2>/dev/null)"; then
         diagnostics="$diagnostics_count"
     fi
-    if value="$(json_extract "$out" typed-value head.resolved 2>/dev/null)" && [[ "$value" == string:* ]]; then
-        scope="head:${value#string:}"
-        if [[ "${value#string:}" != "$checked_out_sha" ]]; then
-            classify_error head-sha-mismatch
-            return
-        fi
+    if ! value="$(json_extract "$out" typed-value head.resolved 2>/dev/null)"; then
+        classify_error head-sha-missing
+        return
     fi
+    if [[ "$value" != string:* ]]; then
+        classify_error head-sha-missing
+        return
+    fi
+    local resolved_head="${value#string:}"
+    if [[ ! "$resolved_head" =~ ^[0-9a-f]{40}$ ]]; then
+        classify_error invalid-head-sha
+        return
+    fi
+    if [[ "$resolved_head" != "$checked_out_sha" ]]; then
+        classify_error head-sha-mismatch
+        return
+    fi
+    scope="head:$resolved_head"
     case "$state" in
         PASS)
             if [[ "$code" -eq 0 ]]; then status="PASS"; kind="pass"; else classify_error inconsistent-exit; fi
