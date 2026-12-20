@@ -1,6 +1,10 @@
 # OpenDumper
 
-**Phase 0: design and development foundation. There is no dumping engine yet.**
+**v0.1.0 MVP (not yet released): Linux CLI for optical disc dumping via cdrdao.**
+
+Implemented: `dump` (`bin-toc`, `bin-cue`), `inspect`, `identify`, `doctor`,
+`drives`, JSON output. Not implemented yet: `verify`, `convert`, `resume`,
+`cancel`, the MCP server, CHD output, music-CD ripping and metadata.
 
 OpenDumper is an open-source, AI-ready optical disc preservation tool focused on
 retro-game media: dumping, verification, format conversion and archival.
@@ -35,7 +39,7 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 | Rust workspace and Application API skeleton | implemented |
 | CLI `doctor` / `drives` | implemented |
 | Job state and preservation quality models | implemented (provisional) |
-| CLI dump/verify/convert/MCP operations | `NOT_IMPLEMENTED` stubs |
+| CLI verify/convert/MCP operations (and the remaining dump formats) | `NOT_IMPLEMENTED` stubs |
 | External process safety layer | implemented (Linux) |
 | cdrdao dump path (`dump --format bin-toc`) | implemented; real media dump succeeded |
 | CUE descriptor output (`dump --format bin-cue`) | implemented; TOC/CUE semantic validation; real media TOC verified |
@@ -49,14 +53,21 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 Requires Rust 1.88 or newer (MSRV, Owner-confirmed) with Rust Edition 2024, and Linux for the platform backend.
 
 ```sh
-cargo build --workspace
-cargo test --workspace
+cargo build --workspace --release --locked
+cargo test --workspace --locked
 cargo run -- doctor
 cargo run -- drives
 ```
 
+To install for the current user without root, follow the verified procedure in
+[`docs/release.md`](docs/release.md) §9. It checks the staged binary before
+replacing an existing installation.
+
+`dump` needs cdrdao on `PATH`; `--format bin-cue` also needs `toc2cue`. The
+prebuilt x86_64 binary requires glibc 2.39 or newer (see the release notes).
+
 The CLI supports `--json` for machine-readable output. Image-format selection
-(`dump --format bin-cue|chd`) is separate from output encoding.
+(`dump --format bin-toc|bin-cue`; `chd` is not implemented) is separate from output encoding.
 
 ## Documentation
 
@@ -72,6 +83,8 @@ The CLI supports `--json` for machine-readable output. Image-format selection
 - [Testing strategy](docs/testing.md)
 - [Quality gates](docs/quality-gates.md)
 - [Distribution](docs/distribution.md)
+- [Release procedure](docs/release.md)
+- [v0.1.0 release notes](docs/release-notes-v0.1.0.md)
 - [Open questions and Owner decisions](docs/open-questions.md)
 - [Analyzer integration](docs/analyzers.md)
 

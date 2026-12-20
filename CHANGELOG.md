@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to OpenDumper are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/) and versions follow SemVer.
+
+## [Unreleased]
+
+## [0.1.0] - 未リリース
+
+First release candidate for the MVP. The publication date is set when the
+Owner approves the release.
+
+### Added
+
+- cdrdao-backed `dump` producing a TOC and one raw BIN (`--format bin-toc`).
+- CUE/BIN output (`--format bin-cue`) via a validated `toc2cue` conversion,
+  with `--toc2cue PATH` and CUE-only `inspect --input` support (#37, #40).
+- CD-DA audio conversion from cdrdao big-endian to little-endian 16-bit PCM.
+  Data tracks are preserved byte for byte and the conversion is reversible.
+- An independent audio-range oracle and rejection tests for unproven track
+  boundaries, explicit-length mismatches, overlapping/odd/overflowing ranges,
+  unaligned starts and unsupported TOC forms.
+- Platform identification for PC Engine CD-ROM² and PlayStation from both
+  TOC/BIN and CUE/BIN.
+- JSON contract tests for `DumpResult`: `toc_path` is omitted for CUE output
+  and `cue_path` is present.
+
+### Changed
+
+- The TOC reference grammar is shared by all TOC parsing paths and rejects
+  duplicate offsets, offsets after values, extra values and unknown tokens.
+- The final CUE is re-validated next to the staged BIN before it is committed,
+  so a CUE that only resolved through a work-directory symlink is refused.
+- `--subchannel` with `--format bin-cue`, and `RW`/`RW_RAW` tracks in CUE
+  output, are rejected explicitly. TOC/BIN subchannel behavior is unchanged.
+
+### Fixed
+
+- `bin-cue` accepts the cdrdao disc headers `CD_ROM`, `CD_DA` and `CD_I`.
+- Work-directory cleanup failures are reported in `limitations` instead of
+  being silently ignored.
+
+### Known limitations
+
+- Little-endian PCM is the intended consumer convention, but playback or
+  burning in real consumer software has not been verified yet (F4, Issue #41).
+- `--subchannel` cannot be combined with `bin-cue`; subchannel content is not
+  validated for `bin-toc`.
+- PlayStation real media is not verified. Audio offset correction, C2 error
+  reporting, Redump matching, CHD output and music metadata are not
+  implemented.
+- `commit_directory` does not guarantee atomic visibility if the process is
+  killed while copying (CR-62, tracked in Issue #9).
