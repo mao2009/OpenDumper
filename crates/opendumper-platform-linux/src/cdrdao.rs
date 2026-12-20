@@ -870,6 +870,8 @@ fn parse_toc_tracks(path: &Path) -> Result<Vec<TocTrackInfo>, OpenDumperError> {
 fn is_ignorable_toc(line: &str) -> bool {
     const PREFIXES: &[&str] = &[
         "CD_ROM",
+        "CD_DA",
+        "CD_I",
         "CATALOG",
         "NO ",
         "COPY",
@@ -3265,9 +3267,15 @@ exit 0"#
 
     #[test]
     fn global_toc_metadata_before_tracks_is_accepted() {
-        let toc = "CD_ROM\n\nCATALOG \"0000000000000\"\n\n// Track 1\nTRACK AUDIO\nNO COPY\nTWO_CHANNEL_AUDIO\nFILE \"disc.bin\" 0 00:00:01\n";
-        let cue = "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n";
-        validate_pair(toc, cue, 10).expect("global metadata must be accepted");
+        // cdrdao prints the disc type first: CD_ROM, CD_DA or CD_I.
+        for disc_type in ["CD_ROM", "CD_DA", "CD_I"] {
+            let toc = format!(
+                "{disc_type}\n\nCATALOG \"0000000000000\"\n\n// Track 1\nTRACK AUDIO\nNO COPY\nTWO_CHANNEL_AUDIO\nFILE \"disc.bin\" 0 00:00:01\n"
+            );
+            let cue = "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n";
+            validate_pair(&toc, cue, 10)
+                .unwrap_or_else(|error| panic!("{disc_type} must be accepted: {error:?}"));
+        }
     }
 
     #[test]
