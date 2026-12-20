@@ -1,6 +1,6 @@
 # OpenDumper v0.1.0
 
-> 状態: リリース候補。正式公開は Owner の承認後で、日付は公開時に確定する。
+> 状態: v0.1.0 リリース候補。公開予定日: **2026-12-21 (JST)**。公開は Owner の個別承認後。
 
 OpenDumper v0.1.0 is the first MVP release: a Linux CLI that preserves optical
 discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
@@ -118,6 +118,21 @@ trap - EXIT
   an external libcdio read of 36,642,984 samples with 0 differences.
 - **Not verified**: whether the PCE BGM source is CD-DA, quantitative playback
   comparison, PS1 CD-DA mixed media and burning/write compatibility.
+
+## Verification status
+
+- Verified: PCE Mixed Mode and PS1 data-only basic dump/identify/emulator
+  acceptance; TOC/BIN and CUE/BIN output; PCE CD-DA conversion reversibility;
+  external libcdio comparison.
+- Not verified (deferred by the Owner, tracked in Issue #41): PS1 CD-DA mixed
+  media, PCE BGM source kind and quantitative comparison, write compatibility,
+  subchannel integrity, multiple drives, clean OS environment, Aaru/Redumper
+  comparison.
+- Not implemented: CHD, C2 detection, audio offset correction, Redump matching,
+  manual/automatic file naming, web metadata, music-CD ripping, MCP server, GUI.
+
+Quality remains `READ_COMPLETE`, not `VERIFIED`. A deferral is not a
+verification success.
 
 ## Error handling and crash safety
 
