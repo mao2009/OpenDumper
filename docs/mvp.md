@@ -193,7 +193,7 @@ SHA-256 の出力は証跡として保存する。
 
 | 制約 | 状態 |
 | --- | --- |
-| PC Engine 実媒体検証 | 1 媒体で成功 (Mixed Mode、5 トラック)。DATA 完全性・CD-DA 可逆性・libcdio 比較を確認。Geargrafx で起動・操作・BGM/セリフ再生 (Owner 確認) |
+| PC Engine 実媒体検証 | 1 媒体で成功 (Mixed Mode、5 トラック)。DATA 完全性・CD-DA 可逆性・libcdio 比較を確認。Geargrafx で起動・操作・BGM/セリフ再生 (Owner 確認)。**BGM 音源が CD-DA であることの明示確認と定量比較は未実施** |
 | PS1 実媒体検証 | ブシドーブレード弐 (SLPS-01294、DATA のみ) で成功。DuckStation で起動・音声・操作 (Owner 確認)。**CD-DA 混在媒体は未検証** |
 | 音声読み取りオフセット | **未補正**。既知制約として許容 (Owner 裁定) |
 | C2 エラー検出 | 未対応 |
@@ -231,7 +231,7 @@ SHA-256 の出力は証跡として保存する。
 | CLI が正常起動 | 確認済み |
 | `dump` / `inspect` が利用可能 | 確認済み |
 | 実媒体の基本吸い出し | 確認済み (PC Engine CD-ROM²、PlayStation) |
-| 成果物の再現性 | 確認済み (2 回一致) |
+| 成果物の再現性 | 複数回読みの一致 (PCE、2026-12-19) と PS1 の TOC/BIN・CUE/BIN 一致を確認。保存済み成果物比較・変換逆変換・libcdio 外部比較は別種として `docs/research/poc-results.md` に記録 |
 | PC Engine 識別 | 確認済み |
 | PS1 識別の自動テスト | 確認済み |
 | PS1 実媒体 | 基本受入 PASS (Owner が DuckStation で確認)。CD-DA 混在媒体は未検証 |

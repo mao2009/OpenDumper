@@ -11,7 +11,7 @@
 - Phase 1 基盤: #5 (Application API), #6 (能力モデル), #7 (Mock backend), #8 (外部プロセス), #19 (cdrdao) 統合済み。
 - #26 プラットフォーム識別: 統合済み。PC Engine CD-ROM² と PS1 の実媒体を識別済み。
 - #3 Analyzer 必須化: 完了。branch protection 適用済み。
-- 実媒体の基本吸い出しは到達済み (Mixed Mode 1 媒体、PC Engine 識別)。
+- 実媒体の基本吸い出し・識別・基本エミュレーター受入は到達済み (PCE Mixed Mode、PS1 DATA のみ)。
 - PS1 実媒体は DATA のみ検証済み（**CD-DA 混在は未検証**）。C2・オフセット・Redump は未実装または Owner 裁定による延期。
 
 ## 2. 優先順位
@@ -184,7 +184,7 @@ Owner 指定後に実施する。
 
 2026-12-19: 基本 cdrdao 吸い出しは実媒体で成功し、2 回の読み取りが一致した
 (媒体種別 UNKNOWN、`READ_COMPLETE` / `REAL_MEDIA_VERIFIED` は基本機能のみ)。
-2026-12-20: プラットフォーム識別 (PC Engine CD-ROM² / PS1) とエミュレーター起動を確認。C2・オフセット・Redump 照合・バックエンド比較は未実施。
+2026-12-20: プラットフォーム識別 (PC Engine CD-ROM² / PS1) とエミュレーターでの起動・基本操作・音声再生を確認。PS1 の CD-DA 混在、C2、オフセット、Redump 照合、バックエンド比較、複数ドライブは未実施。
 
 ## 7. Issue と優先度の対応
 

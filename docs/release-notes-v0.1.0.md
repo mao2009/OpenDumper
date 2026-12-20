@@ -110,11 +110,14 @@ trap - EXIT
 - Real saved PC Engine media verified read-only through the full CLI path
   (no optical drive access), and an external libcdio CUE/BIN read matched
   36,642,984 audio samples with 0 differences.
-- Real-media acceptance: PC Engine CD-ROM² and PlayStation (SLPS-01294) were
-  dumped and identified by OpenDumper; the Owner confirmed boot/playback in
-  Geargrafx / DuckStation.
-- Quantitative playback comparison, burning/write compatibility and the PCE
-  BGM source kind are **not yet verified**.
+- Basic real-media acceptance (not full F4 completion): PC Engine CD-ROM² and
+  PlayStation (SLPS-01294) were dumped and identified by OpenDumper; the Owner
+  confirmed basic emulator boot/control and playback in Geargrafx /
+  DuckStation.
+- Confirmed by OpenDumper checks: PCE CD-DA data conversion and reversal, and
+  an external libcdio read of 36,642,984 samples with 0 differences.
+- **Not verified**: whether the PCE BGM source is CD-DA, quantitative playback
+  comparison, PS1 CD-DA mixed media and burning/write compatibility.
 
 ## Error handling and crash safety
 
@@ -129,8 +132,10 @@ trap - EXIT
 
 ## Known issues
 
-- Little-endian PCM is the intended consumer convention, but playback and
-  burning in real consumer software is still unverified (F4, Issue #41).
+- Little-endian PCM is the intended consumer convention. Basic emulator
+  playback was confirmed by the Owner, but quantitative comparison,
+  burning/write compatibility and PS1 CD-DA mixed media are unverified
+  (F4, Issue #41).
 - `--subchannel` cannot be combined with `bin-cue`.
 - PlayStation real media is verified for one data-only disc; PS1 CD-DA
   mixed-mode media is unverified.

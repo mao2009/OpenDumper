@@ -24,12 +24,15 @@ Owner approves the release.
   TOC/BIN and CUE/BIN.
 - JSON contract tests for `DumpResult`: `toc_path` is omitted for CUE output
   and `cue_path` is present.
-- Real-media acceptance: PC Engine CD-ROM² (Mixed Mode, 5 tracks, CD-DA) and
-  PlayStation (SLPS-01294, single MODE2 data track) were dumped to CUE/BIN and
-  identified by OpenDumper; the Owner confirmed boot/playback in Geargrafx /
-  DuckStation. Data tracks
-  were compared byte for byte, the CD-DA conversion was reversible, and an
-  external libcdio read matched 36,642,984 audio samples with 0 differences.
+- Basic real-media acceptance (not full F4 completion): PC Engine CD-ROM²
+  (Mixed Mode, 5 tracks) and PlayStation (SLPS-01294, single MODE2 data track)
+  were dumped to CUE/BIN and identified by OpenDumper; the Owner confirmed
+  basic emulator boot/control and playback in Geargrafx / DuckStation.
+  Confirmed by OpenDumper checks: DATA tracks compared byte for byte, the PCE
+  CD-DA conversion was reversible, and an external libcdio read matched
+  36,642,984 audio samples with 0 differences. Not verified: whether the PCE
+  BGM source is CD-DA, quantitative playback comparison, PS1 CD-DA mixed media
+  and write compatibility.
 
 ### Changed
 
@@ -48,8 +51,10 @@ Owner approves the release.
 
 ### Known limitations
 
-- Little-endian PCM is the intended consumer convention, but playback or
-  burning in real consumer software has not been verified yet (F4, Issue #41).
+- Little-endian PCM is the intended consumer convention. Basic emulator
+  playback was confirmed by the Owner, but quantitative comparison,
+  burning/write compatibility and PS1 CD-DA mixed media are unverified
+  (F4, Issue #41).
 - `--subchannel` cannot be combined with `bin-cue`; subchannel content is not
   validated for `bin-toc`.
 - PlayStation real media was verified for one data-only disc; PS1 CD-DA
