@@ -255,6 +255,14 @@ impl DiscDumper for CdrdaoDumper {
         policy: &OutputPolicy,
         progress: &mut dyn FnMut(DumpProgress),
     ) -> Result<DumpResult, OpenDumperError> {
+        // Reject before touching the drive or creating any directory: 2352-byte
+        // raw sectors cannot carry R-W subchannel data in a CUE/BIN artifact.
+        if request.format() == DumpFormat::BinCue && request.options().read_subchannel() {
+            return Err(OpenDumperError::new(
+                ErrorCode::Unsupported,
+                "subchannel data cannot be represented in CUE/BIN; use --format bin-toc",
+            ));
+        }
         let plan = plan_output(request.output(), policy)?;
         let root = plan.path().parent().ok_or_else(|| {
             OpenDumperError::new(ErrorCode::InvalidArgument, "output has no parent")
@@ -508,6 +516,7 @@ pub fn analyze_toc(toc_path: &Path) -> Result<TocAnalysis, OpenDumperError> {
         }
 
         let tokens: Vec<&str> = rest.split_whitespace().collect();
+        parse_reference_args(&tokens, kind, SwapPolicy::Allow)?;
         let hashed_offset = tokens
             .iter()
             .find_map(|token| token.strip_prefix('#'))
@@ -647,10 +656,10 @@ impl TrackFormat {
     fn from_toc(mode: &str) -> Result<Self, OpenDumperError> {
         let mut parts = mode.split_whitespace();
         let main = parts.next().unwrap_or("");
-        for extra in parts {
-            if !matches!(extra, "RW" | "RW_RAW") {
-                return Err(invalid("unsupported TOC track subchannel mode"));
-            }
+        if parts.next().is_some() {
+            return Err(invalid(
+                "TOC subchannel tracks cannot be represented in the MVP CUE contract",
+            ));
         }
         match main {
             "AUDIO" => Ok(Self::Audio),
@@ -815,20 +824,14 @@ fn parse_toc_tracks(path: &Path) -> Result<Vec<TocTrackInfo>, OpenDumperError> {
             let _ = name;
             let rest = rest.split("//").next().unwrap_or(rest);
             let tokens: Vec<&str> = rest.split_whitespace().collect();
-            let offset = tokens
-                .iter()
-                .find_map(|token| token.strip_prefix('#'))
-                .map_or(Ok(0_u64), |value| {
-                    value
-                        .parse::<u64>()
-                        .map_err(|_| invalid("invalid byte offset in TOC"))
-                })?;
+            let args = parse_reference_args(&tokens, kind, SwapPolicy::Reject)?;
+            let offset = args.offset.unwrap_or(0);
             if !offset.is_multiple_of(2352) {
                 return Err(invalid("TOC file offset is not sector aligned"));
             }
             let mut start_frame = offset / 2352;
             if kind == ReferenceKind::Audio
-                && let Some(token) = tokens.iter().find(|token| !token.starts_with('#'))
+                && let Some(token) = args.start
             {
                 let frames = if token.contains(':') {
                     parse_msf(token)?
@@ -1184,14 +1187,10 @@ fn audio_ranges(toc_path: &Path, data_path: &Path) -> Result<Vec<AudioRange>, Op
                         .any(|component| matches!(component, std::path::Component::ParentDir));
                 if safe && let Ok(file) = fs::canonicalize(base.join(name)) {
                     let rest = rest.split("//").next().unwrap_or(rest);
-                    let offset = rest
-                        .split_whitespace()
-                        .find_map(|token| token.strip_prefix('#'))
-                        .map_or(Ok(0_u64), |value| {
-                            value
-                                .parse::<u64>()
-                                .map_err(|_| invalid("invalid byte offset in TOC"))
-                        })?;
+                    let tokens: Vec<&str> = rest.split_whitespace().collect();
+                    let args =
+                        parse_reference_args(&tokens, ReferenceKind::Data, SwapPolicy::Reject)?;
+                    let offset = args.offset.unwrap_or(0);
                     if !offset.is_multiple_of(2352) {
                         return Err(invalid("TOC file offset is not sector aligned"));
                     }
@@ -1243,26 +1242,12 @@ fn audio_ranges(toc_path: &Path, data_path: &Path) -> Result<Vec<AudioRange>, Op
         }
         let rest = rest.split("//").next().unwrap_or(rest);
         let tokens: Vec<&str> = rest.split_whitespace().collect();
-        if tokens.first() == Some(&"SWAP") {
-            return Err(invalid("TOC SWAP is not supported"));
-        }
-        let offset = tokens
-            .iter()
-            .find_map(|token| token.strip_prefix('#'))
-            .map_or(Ok(0_u64), |value| {
-                value
-                    .parse::<u64>()
-                    .map_err(|_| invalid("invalid byte offset in TOC"))
-            })?;
+        let args = parse_reference_args(&tokens, ReferenceKind::Audio, SwapPolicy::Reject)?;
+        let offset = args.offset.unwrap_or(0);
         if !offset.is_multiple_of(2352) {
             return Err(invalid("TOC audio offset is not sector aligned"));
         }
-        let numeric: Vec<&str> = tokens
-            .iter()
-            .copied()
-            .filter(|token| !token.starts_with('#'))
-            .collect();
-        let start_token = numeric.first().copied().unwrap_or("0");
+        let start_token = args.start.unwrap_or("0");
         let start_frames = if start_token == "0" {
             0
         } else if start_token.contains(':') {
@@ -1272,7 +1257,7 @@ fn audio_ranges(toc_path: &Path, data_path: &Path) -> Result<Vec<AudioRange>, Op
                 "non-zero scalar audio sample starts are not supported",
             ));
         };
-        let length = match numeric.get(1).copied() {
+        let length = match args.length {
             Some(token) if token.contains(':') => Some(
                 parse_msf(token)?
                     .checked_mul(2352)
@@ -1535,6 +1520,40 @@ fn verify_final_layout(directory: &Path) -> Result<(), OpenDumperError> {
             "final CUE artifact must contain exactly disc.bin and disc.cue",
         ));
     }
+    let bin = directory.join("disc.bin");
+    let metadata = fs::symlink_metadata(&bin)?;
+    if !metadata.file_type().is_file() {
+        return Err(invalid("final CUE artifact BIN is not a regular file"));
+    }
+    if metadata.len() == 0 {
+        return Err(invalid("final CUE artifact BIN is empty"));
+    }
+    // The CUE is committed next to the BIN, not in the work directory where it
+    // was generated. Re-check that it names exactly disc.bin and resolves to it
+    // in the final layout, so a reference that only worked through a work-dir
+    // symlink cannot be committed.
+    let cue = directory.join("disc.cue");
+    let text = fs::read_to_string(&cue)?;
+    let mut files = 0_usize;
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("FILE ") else {
+            continue;
+        };
+        files += 1;
+        let (name, rest) = quoted_name(rest)?;
+        if Path::new(name) != Path::new("disc.bin") {
+            return Err(invalid("final CUE must reference disc.bin"));
+        }
+        let mut parts = rest.split_whitespace();
+        if parts.next() != Some("BINARY") || parts.next().is_some() {
+            return Err(invalid("final CUE file type must be exactly BINARY"));
+        }
+    }
+    if files != 1 {
+        return Err(invalid("final CUE must reference exactly one file"));
+    }
+    parse_cue_tracks(&cue, &bin, metadata.len())?;
     Ok(())
 }
 
@@ -1751,6 +1770,82 @@ fn split_reference(line: &str) -> Option<(ReferenceKind, &str)> {
     None
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TocReferenceArgs<'a> {
+    offset: Option<u64>,
+    start: Option<&'a str>,
+    length: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SwapPolicy {
+    Allow,
+    Reject,
+}
+
+/// Parse the arguments after a TOC file name with one grammar for every
+/// caller: `[SWAP] [#offset] [start] [length]`.
+///
+/// `DATAFILE` takes at most one value (a length in bytes or MSF); audio
+/// references take at most a start and a length. Duplicate offsets, offsets
+/// after a value, extra values and unknown tokens are rejected instead of
+/// being silently ignored by one parser and rejected by another.
+fn parse_reference_args<'a>(
+    tokens: &[&'a str],
+    kind: ReferenceKind,
+    swap: SwapPolicy,
+) -> Result<TocReferenceArgs<'a>, OpenDumperError> {
+    let mut index = 0;
+    if tokens.first() == Some(&"SWAP") {
+        if swap == SwapPolicy::Reject {
+            return Err(invalid("TOC SWAP is not supported"));
+        }
+        index = 1;
+    }
+    let offset = match tokens.get(index).and_then(|token| token.strip_prefix('#')) {
+        Some(value) => {
+            index += 1;
+            Some(
+                value
+                    .parse::<u64>()
+                    .map_err(|_| invalid("invalid byte offset in TOC"))?,
+            )
+        }
+        None => None,
+    };
+    let mut values = Vec::new();
+    for token in &tokens[index..] {
+        if token.starts_with('#') {
+            return Err(invalid(
+                "TOC byte offset must appear once before start and length",
+            ));
+        }
+        if !token
+            .chars()
+            .all(|character| character.is_ascii_digit() || character == ':')
+        {
+            return Err(invalid("unsupported TOC file reference token"));
+        }
+        values.push(*token);
+    }
+    let limit = match kind {
+        ReferenceKind::Data => 1,
+        ReferenceKind::Audio => 2,
+    };
+    if values.len() > limit {
+        return Err(invalid("too many values in TOC file reference"));
+    }
+    let (start, length) = match kind {
+        ReferenceKind::Data => (None, values.first().copied()),
+        ReferenceKind::Audio => (values.first().copied(), values.get(1).copied()),
+    };
+    Ok(TocReferenceArgs {
+        offset,
+        start,
+        length,
+    })
+}
+
 fn validate_reference(
     kind: ReferenceKind,
     rest: &str,
@@ -1780,46 +1875,28 @@ fn validate_reference(
     }
 
     let tokens: Vec<&str> = rest.split_whitespace().collect();
+    let args = parse_reference_args(&tokens, kind, SwapPolicy::Allow)?;
     let end = match kind {
         ReferenceKind::Data => {
-            let mut index = 0;
-            let offset = take_byte_offset(&tokens, &mut index)?;
-            let length = match tokens.get(index) {
-                Some(token) => Some(toc_bytes(token, kind)?),
-                None => None,
+            let length = match args.length {
+                Some(token) => toc_bytes(token, kind)?,
+                None => file_size,
             };
-            if index + usize::from(length.is_some()) != tokens.len() {
-                return Err(invalid("unsupported DATAFILE form in TOC"));
-            }
-            offset
+            args.offset
                 .unwrap_or(0)
-                .checked_add(length.unwrap_or(file_size))
+                .checked_add(length)
                 .ok_or_else(|| invalid("TOC data range overflows"))?
         }
         ReferenceKind::Audio => {
-            let mut index = 0;
-            if tokens.get(index) == Some(&"SWAP") {
-                index += 1;
-            }
-            let offset = take_byte_offset(&tokens, &mut index)?;
-            let start = match tokens.get(index) {
-                Some(token) => {
-                    index += 1;
-                    toc_bytes(token, kind)?
-                }
+            let start = match args.start {
+                Some(token) => toc_bytes(token, kind)?,
                 None => 0,
             };
-            let length = match tokens.get(index) {
-                Some(token) => {
-                    index += 1;
-                    Some(toc_bytes(token, kind)?)
-                }
+            let length = match args.length {
+                Some(token) => Some(toc_bytes(token, kind)?),
                 None => None,
             };
-            if index != tokens.len() {
-                return Err(invalid("unsupported FILE form in TOC"));
-            }
-            offset
+            args.offset
                 .unwrap_or(0)
                 .checked_add(start)
                 .and_then(|value| value.checked_add(length.unwrap_or(file_size)))
@@ -1843,20 +1920,6 @@ fn quoted_name(rest: &str) -> Result<(&str, &str), OpenDumperError> {
         return Err(invalid("TOC data reference is not terminated"));
     };
     Ok((&rest[..end], &rest[end + 1..]))
-}
-
-fn take_byte_offset(tokens: &[&str], index: &mut usize) -> Result<Option<u64>, OpenDumperError> {
-    let Some(token) = tokens.get(*index) else {
-        return Ok(None);
-    };
-    let Some(value) = token.strip_prefix('#') else {
-        return Ok(None);
-    };
-    *index += 1;
-    value
-        .parse::<u64>()
-        .map(Some)
-        .map_err(|_| invalid("invalid byte offset in TOC"))
 }
 
 fn toc_bytes(token: &str, kind: ReferenceKind) -> Result<u64, OpenDumperError> {
@@ -2920,7 +2983,7 @@ exit 0"#
     fn oracle_data_then_audio() {
         assert_audio_case(
             "oracle-data-audio",
-            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:04\n",
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:04\n",
             6,
             &[(4704, 4 * 2352)],
         );
@@ -2940,7 +3003,7 @@ exit 0"#
     fn oracle_data_audio_data() {
         assert_audio_case(
             "oracle-data-audio-data",
-            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:03\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #11760 00:00:04\n",
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:03\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #11760 00:00:04\n",
             9,
             &[(4704, 3 * 2352)],
         );
@@ -2980,7 +3043,7 @@ exit 0"#
     fn oracle_silence_only_track_has_no_file_range() {
         assert_audio_case(
             "oracle-silence-only",
-            "TRACK AUDIO\nSILENCE 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:02\n",
+            "TRACK AUDIO\nSILENCE 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" 00:00:02\n",
             2,
             &[],
         );
@@ -2989,7 +3052,7 @@ exit 0"#
     #[test]
     fn oracle_data_track_bytes_are_unchanged() {
         let scratch = Scratch::new("oracle-data-unchanged");
-        let toc = "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:03\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #11760 00:00:02\n";
+        let toc = "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:03\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #11760 00:00:02\n";
         let (toc_path, bin, data) = write_oracle_input(&scratch, toc, 7);
         let ranges = audio_ranges(&toc_path, &bin).expect("ranges");
         let swapped = scratch.path().join("swapped.bin");
@@ -3126,7 +3189,7 @@ exit 0"#
     fn audio_ranges_rejects_invalid_toc_forms() {
         let cases = [
             "TRACK AUDIO\nINDEX 01 00:00:00\nFILE \"disc.bin\" 0 00:00:01\n",
-            "TRACK AUDIO\nDATAFILE \"disc.bin\" 0 00:00:01\n",
+            "TRACK AUDIO\nDATAFILE \"disc.bin\" 00:00:01\n",
             "TRACK AUDIO\nFILE \"/etc/passwd\" 0 00:00:01\n",
             "TRACK AUDIO\nFILE \"../disc.bin\" 0 00:00:01\n",
             "TRACK AUDIO\nFILE \"disc.bin\" SWAP 0 00:00:01\n",
@@ -3220,5 +3283,189 @@ exit 0"#
         let cue = "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    PREGAP 00:00:02\n    INDEX 01 00:00:02\n";
         let error = validate_pair(toc, cue, 10).expect_err("must refuse");
         assert!(error.message().contains("cannot be proven"));
+    }
+
+    #[test]
+    fn toc_reference_grammar_is_strict() {
+        fn audio<'a>(tokens: &[&'a str]) -> Result<TocReferenceArgs<'a>, OpenDumperError> {
+            parse_reference_args(tokens, ReferenceKind::Audio, SwapPolicy::Reject)
+        }
+        fn data<'a>(tokens: &[&'a str]) -> Result<TocReferenceArgs<'a>, OpenDumperError> {
+            parse_reference_args(tokens, ReferenceKind::Data, SwapPolicy::Reject)
+        }
+        // Forms cdrdao 1.2.4 actually emits.
+        assert_eq!(
+            audio(&["0", "00:45:71"]).expect("start and length").start,
+            Some("0")
+        );
+        assert_eq!(
+            audio(&["#224540736", "0", "02:38:21"])
+                .expect("offset, start, length")
+                .offset,
+            Some(224_540_736)
+        );
+        assert_eq!(
+            audio(&["#224540736", "02:38:21", "03:31:17"])
+                .expect("offset and MSF start")
+                .length,
+            Some("03:31:17")
+        );
+        assert_eq!(
+            data(&["#8104992", "20:26:72"])
+                .expect("data offset and length")
+                .offset,
+            Some(8_104_992)
+        );
+        assert_eq!(
+            data(&["20:26:72"]).expect("data length").length,
+            Some("20:26:72")
+        );
+        // Duplicate offsets, offsets after values, extra values and junk.
+        for tokens in [
+            &["#4704", "#9408"][..],
+            &["#4704", "0", "00:00:02", "00:00:03"][..],
+            &["#4704", "0", "#9408"][..],
+            &["0", "#4704"][..],
+            &["SWAP", "0"][..],
+            &["0", "junk"][..],
+        ] {
+            assert!(audio(tokens).is_err(), "audio {tokens:?} must be refused");
+        }
+        assert!(data(&["00:00:02", "0"]).is_err(), "data takes one value");
+        assert!(
+            parse_reference_args(&["SWAP", "0"], ReferenceKind::Audio, SwapPolicy::Allow).is_ok(),
+            "TOC/BIN artifact validation keeps accepting SWAP"
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_duplicate_and_extra_reference_args() {
+        for (index, toc) in [
+            "TRACK AUDIO\nFILE \"disc.bin\" #0 #2352 00:00:01\n",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:01 00:00:02\n",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 #2352 00:00:01\n",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_audio_rejected(&format!("reject-ref-args-{index}"), toc, 4);
+        }
+    }
+
+    fn final_layout_scratch(name: &str, cue: &str) -> Scratch {
+        let scratch = Scratch::new(name);
+        fs::write(scratch.path().join("disc.bin"), vec![0_u8; 2 * 2352]).expect("bin");
+        fs::write(scratch.path().join("disc.cue"), cue).expect("cue");
+        scratch
+    }
+
+    const AUDIO_ONLY_CUE: &str =
+        "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n";
+
+    #[test]
+    fn final_layout_accepts_a_disc_bin_reference() {
+        let scratch = final_layout_scratch("final-ok", AUDIO_ONLY_CUE);
+        verify_final_layout(scratch.path()).expect("valid layout");
+    }
+
+    #[test]
+    fn final_layout_rejects_unsafe_or_missing_references() {
+        for (index, cue) in [
+            "FILE \"./disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n",
+            "FILE \"/etc/passwd\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n",
+            "FILE \"../disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n",
+            "FILE \"missing.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n",
+            "FILE \"disc.bin\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n",
+            "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:01\n  TRACK 02 AUDIO\n    INDEX 01 00:00:01\n",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let scratch = final_layout_scratch(&format!("final-bad-{index}"), cue);
+            assert!(
+                verify_final_layout(scratch.path()).is_err(),
+                "case {index} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn final_layout_rejects_a_cue_that_only_resolved_through_a_symlink() {
+        let scratch = Scratch::new("final-alias");
+        let bin = scratch.path().join("disc.bin");
+        fs::write(&bin, vec![0_u8; 2 * 2352]).expect("bin");
+        std::os::unix::fs::symlink(&bin, scratch.path().join("alias.bin")).expect("symlink");
+        let toc = scratch.path().join("disc.toc");
+        fs::write(&toc, "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:02\n").expect("toc");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"alias.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n",
+        )
+        .expect("cue");
+        // The alias resolves inside the work directory ...
+        validate_cue(&toc, &cue, &bin).expect("alias resolves in the work directory");
+        // ... but the committed CUE must stand on its own.
+        assert!(verify_final_layout(scratch.path()).is_err());
+    }
+
+    #[test]
+    fn moved_final_cue_remains_inspectable() {
+        let scratch = Scratch::new("final-move");
+        let stage = scratch.path().join("stage");
+        fs::create_dir(&stage).expect("stage");
+        fs::write(stage.join("disc.bin"), vec![0_u8; 2 * 2352]).expect("bin");
+        fs::write(stage.join("disc.cue"), AUDIO_ONLY_CUE).expect("cue");
+        verify_final_layout(&stage).expect("valid");
+        let moved = scratch.path().join("moved");
+        fs::rename(&stage, &moved).expect("move");
+        let analysis = analyze_cue(&moved.join("disc.cue")).expect("inspect after move");
+        assert_eq!(analysis.media_type, MediaType::CdDa);
+    }
+
+    #[test]
+    fn subchannel_track_modes_are_rejected_for_cue() {
+        assert!(TrackFormat::from_toc("AUDIO RW").is_err());
+        assert!(TrackFormat::from_toc("MODE1_RAW RW_RAW").is_err());
+        assert!(TrackFormat::from_toc("AUDIO").is_ok());
+        assert!(TrackFormat::from_toc("MODE2_RAW").is_ok());
+    }
+
+    #[test]
+    fn subchannel_with_cue_output_is_rejected_before_the_backend() {
+        let scratch = Scratch::new("cue-subchannel");
+        // The backend would fail if it were reached: this test proves the
+        // subchannel combination is rejected before any backend work.
+        let dumper = CdrdaoDumper::new(fake_cdrdao(&fixtures().failure)).expect("dumper");
+        let output = scratch.path().join("out");
+        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
+        let request = DumpRequest::new("/dev/sr0", &output)
+            .with_format(DumpFormat::BinCue)
+            .with_options(DumpOptions::new().with_subchannel(true));
+        let error = dumper
+            .dump(&request, &policy, &mut |_| {})
+            .expect_err("must reject");
+        assert_eq!(error.code(), ErrorCode::Unsupported);
+        assert!(
+            error.message().contains("subchannel"),
+            "expected the early subchannel rejection, got {}",
+            error.message()
+        );
+        assert!(!output.exists());
+        let leftovers: Vec<String> = fs::read_dir(scratch.path())
+            .expect("read dir")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .filter(|name| name.starts_with("opd-work-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "no work directory may be created: {leftovers:?}"
+        );
     }
 }
