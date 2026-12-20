@@ -5,9 +5,10 @@ All notable changes to OpenDumper are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-20
+## [0.1.0] - 未リリース
 
-First release candidate for the MVP.
+First release candidate for the MVP. The publication date is set when the
+Owner approves the release.
 
 ### Added
 

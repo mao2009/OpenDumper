@@ -1,6 +1,10 @@
 # OpenDumper
 
-**Phase 0: design and development foundation. There is no in-house dumping engine yet; `dump` is backed by cdrdao.**
+**v0.1.0 MVP (not yet released): Linux CLI for optical disc dumping via cdrdao.**
+
+Implemented: `dump` (`bin-toc`, `bin-cue`), `inspect`, `identify`, `doctor`,
+`drives`, JSON output. Not implemented yet: `verify`, `convert`, `resume`,
+`cancel`, the MCP server, CHD output, music-CD ripping and metadata.
 
 OpenDumper is an open-source, AI-ready optical disc preservation tool focused on
 retro-game media: dumping, verification, format conversion and archival.
@@ -49,11 +53,13 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 Requires Rust 1.88 or newer (MSRV, Owner-confirmed) with Rust Edition 2024, and Linux for the platform backend.
 
 ```sh
-cargo build --workspace
-cargo test --workspace
+cargo build --workspace --locked
+cargo test --workspace --locked
 cargo run -- doctor
 cargo run -- drives
 ```
+
+`dump` needs cdrdao on `PATH`; `--format bin-cue` also needs `toc2cue`.
 
 The CLI supports `--json` for machine-readable output. Image-format selection
 (`dump --format bin-toc|bin-cue`; `chd` is not implemented) is separate from output encoding.
@@ -72,6 +78,8 @@ The CLI supports `--json` for machine-readable output. Image-format selection
 - [Testing strategy](docs/testing.md)
 - [Quality gates](docs/quality-gates.md)
 - [Distribution](docs/distribution.md)
+- [Release procedure](docs/release.md)
+- [v0.1.0 release notes](docs/release-notes-v0.1.0.md)
 - [Open questions and Owner decisions](docs/open-questions.md)
 - [Analyzer integration](docs/analyzers.md)
 
