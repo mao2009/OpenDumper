@@ -169,7 +169,7 @@ opendumper mcp serve
 - cdrdao の終了コード 0 だけでは成功にしない。TOC のトラックと DATAFILE 参照を検証し、
   上書きなしで確定する。
 - 品質は `READ_COMPLETE` であり `VERIFIED` ではない。C2・オフセット・Redump 照合は未実施。
-- 実媒体の基本吸い出しは成功済み。PS1 実媒体・C2・オフセット・Redump 照合は未検証。
+- 実媒体の基本吸い出しは PC Engine CD-ROM² と PS1 (DATA のみ) で成功済み。PS1 CD-DA 混在・C2・オフセット・Redump 照合は未検証。
 
 ## 9. 未決事項
 

@@ -51,7 +51,7 @@ MSRV 非互換は発生していない。MSRV の引き上げは行っていな�
 | --- | --- | --- | --- |
 | OQ-ASSET-001 | `dump.sh`, `redump_rename.py` 等の既存資産の場所・アクセス方法 | 既存仕様を推測で復元しないため | OPEN |
 | OQ-HW-001 | 実機検証に使用してよいドライブ・媒体の範囲 | 実媒体アクセスは Owner 許可範囲でのみ行う。Issue #4 | OPEN |
-| OQ-DRIVE-001 | 開発機の `/dev/sr0` (hp HLDS DVDRW GUD1N, LD04) を検証に使ってよいか | 読み取り許可は未取得 | OPEN |
+| OQ-DRIVE-001 | 開発機の `/dev/sr0` (hp HLDS DVDRW GUD1N, LD04) を検証に使ってよいか | 読み取り許可は実媒体受入 (2026-12-20) で取得済み。対象ドライブ・媒体は個別許可 | RESOLVED |
 
 ## 4. 確認済みの環境事実
 

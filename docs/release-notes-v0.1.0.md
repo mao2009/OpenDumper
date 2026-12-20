@@ -111,7 +111,8 @@ trap - EXIT
   (no optical drive access), and an external libcdio CUE/BIN read matched
   36,642,984 audio samples with 0 differences.
 - Real-media acceptance: PC Engine CD-ROM² and PlayStation (SLPS-01294) were
-  dumped and booted in Geargrafx / DuckStation by the Owner.
+  dumped and identified by OpenDumper; the Owner confirmed boot/playback in
+  Geargrafx / DuckStation.
 - Quantitative playback comparison, burning/write compatibility and the PCE
   BGM source kind are **not yet verified**.
 

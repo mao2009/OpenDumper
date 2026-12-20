@@ -25,8 +25,9 @@ Owner approves the release.
 - JSON contract tests for `DumpResult`: `toc_path` is omitted for CUE output
   and `cue_path` is present.
 - Real-media acceptance: PC Engine CD-ROM² (Mixed Mode, 5 tracks, CD-DA) and
-  PlayStation (SLPS-01294, single MODE2 data track) were dumped to CUE/BIN,
-  identified, and booted in Geargrafx / DuckStation by the Owner. Data tracks
+  PlayStation (SLPS-01294, single MODE2 data track) were dumped to CUE/BIN and
+  identified by OpenDumper; the Owner confirmed boot/playback in Geargrafx /
+  DuckStation. Data tracks
   were compared byte for byte, the CD-DA conversion was reversible, and an
   external libcdio read matched 36,642,984 audio samples with 0 differences.
 

@@ -1,13 +1,14 @@
 ---
 id: UNCERTAIN-REAL-MEDIA-001
 kind: uncertain
-title: 実媒体・実機の吸い出しは未検証
+title: 実媒体の高度な検証は未完了
 status: draft
-summary: cdrdao による PC Engine / PS1 媒体の読み取り、Aaru/Redumper との比較、C2・サブチャンネル・音声オフセットは未検証である。実媒体アクセスには Owner の個別許可が必要。
-rationale: ドライブの存在だけでは吸い出し能力を証明できない。実測なしに対応を主張しない。
-open_questions: [OQ-HW-001, OQ-DRIVE-001]
+summary: PCE Mixed Mode と PS1 DATA のみの基本受入は完了した。PS1 CD-DA 混在、Aaru/Redumper 比較、C2、サブチャンネル、音声オフセットは未検証である。
+rationale: 基本受入は実媒体で確認できたが、高度な検証の証明にはならない。実測なしに対応を主張しない。
+open_questions: [OQ-HW-001]
 refs:
   - { rel: relates_to, target: UNCERTAIN-DRIVE-COMPAT-001 }
 ---
 
-合成データとライブラリのビルド検証だけを実機対応の証明にしない (POC-01/02/03 は BLOCKED_OWNER_PERMISSION)。
+基本受入は 2026-12-20 に実媒体で完了した (PC Engine CD-ROM² Mixed Mode、PS1 DATA のみ)。
+合成データだけを高度な対応の証明にしない。残存項目は後続管理する。

@@ -14,7 +14,7 @@
 | 外部ツール | cdrdao (吸い出し)。CUE 出力には toc2cue (cdrdao パッケージ)。OpenDumper には同梱しない。 |
 | 光学ドライブ | MMC 準拠の CD 読み取り可能ドライブ。検証済みは `/dev/sr0` の hp HLDS DVDRW GUD1N (LD04)。 |
 | 権限 | root は原則不要。`/dev/sr0` を読めること (例: `cdrom` グループ)。 |
-| 対応媒体 | CD-ROM、CD-DA、Mixed Mode CD を実装。**実媒体で検証済みなのは Mixed Mode の 1 媒体のみ**。CD-ROM / CD-DA は合成テストのみ。PC Engine CD-ROM² 系と PS1 が対象。DVD/Blu-ray は未対応。 |
+| 対応媒体 | CD-ROM、CD-DA、Mixed Mode CD を実装。**実媒体で検証済み: PC Engine CD-ROM² の Mixed Mode 1 媒体 (CD-DA 含む) と PS1 の DATA のみ 1 媒体**。PS1 の CD-DA 混在媒体と単独 CD-DA 媒体は未検証。PC Engine CD-ROM² 系と PS1 が対象。DVD/Blu-ray は未対応。 |
 
 Windows / macOS は未対応。GUI は未定・未実装。
 
