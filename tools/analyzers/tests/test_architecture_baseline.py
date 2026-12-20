@@ -65,6 +65,13 @@ class BaselineTests(unittest.TestCase):
             baseline.fingerprint(diagnostic(file="src/b.rs")),
         )
 
+    def test_malformed_report_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "report.json"
+            report.write_text('["garbage"]')
+            with self.assertRaises(ValueError):
+                baseline.load_report(str(report))
+
     def test_cli_fails_on_new_unresolved(self) -> None:
         script = Path(__file__).resolve().parent.parent / "architecture_baseline.py"
         with tempfile.TemporaryDirectory() as directory:

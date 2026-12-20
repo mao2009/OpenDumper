@@ -25,7 +25,12 @@ def load_report(path: str) -> list[dict]:
         data = json.load(handle)
     if not isinstance(data, list):
         raise ValueError("architecture report must be a JSON array")
-    return [item for item in data if isinstance(item, dict)]
+    for item in data:
+        if not isinstance(item, dict):
+            raise ValueError("architecture report contains a non-object entry")
+        if "precision" not in item:
+            raise ValueError("architecture report entry has no precision field")
+    return data
 
 
 def fingerprint(diagnostic: dict) -> str:

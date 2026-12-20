@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       base_sha:
-        description: "Base commit for the documentation/quality diff gates (empty: no diff verification)"
+        description: "Base commit for diff gates (empty: quality-scope reports NO_TARGET and the run fails closed)"
         required: false
         default: ""
 
@@ -30,6 +30,7 @@ jobs:
   analyzers:
     name: Analyzers
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,7 +51,9 @@ jobs:
             echo "pr_base_sha=${PR_BASE_SHA:-}"
             echo "analyzers_lock_sha256=$(sha256sum tools/analyzers/analyzers.lock | cut -d' ' -f1)"
           } > target/analyzer-reports/context.txt
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
       - name: Analyzer harness tests (offline)
         run: python3 -m unittest discover -s tools/analyzers/tests -p 'test_*.py'
       - name: Cache cargo registry
