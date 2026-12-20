@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | `doctor` | 環境・ドライブ・未実装機能の診断 | 実装済み |
 | `drives` | 光学ドライブ列挙 | 実装済み (Linux) |
+| `inspect --input PATH` | 保存済み BIN/TOC のプラットフォーム識別 | 実装済み |
 | `inspect --drive PATH` | ドライブと媒体情報 | スタブ |
 | `identify --source SRC` | 媒体識別 | スタブ |
 | `plan --drive PATH` | 書き込みなしの計画表示 | スタブ |
@@ -137,6 +138,7 @@ opendumper dump --drive /dev/sr0 --format bin-toc --output ./out/game --subchann
 opendumper --json dump --drive /dev/sr0 --format bin-toc --output ./out/game
 opendumper verify game.cue
 opendumper convert game.cue --format chd --output game.chd
+opendumper inspect --input ./out/game
 opendumper mcp serve
 ```
 

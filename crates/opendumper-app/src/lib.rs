@@ -10,6 +10,7 @@ pub mod backend;
 pub mod capability;
 pub mod doctor;
 pub mod dump;
+pub mod identify;
 pub mod mock;
 pub mod ports;
 pub mod process;
@@ -27,6 +28,10 @@ pub use capability::{
 };
 pub use doctor::{Check, CheckStatus, DoctorReport};
 pub use dump::{DiscDumper, DumpOptions, DumpProgress, DumpRequest, DumpResult};
+pub use identify::{
+    DataTrack, DataTrackMode, FileImage, Identification, IdentificationEvidence,
+    IdentificationStatus, ImageSource, MediaType, Platform, TrackEnd, identify, unavailable,
+};
 pub use mock::{MockBackend, MockScenario};
 pub use ports::{DriveEnumerator, DriveInfo};
 pub use process::{

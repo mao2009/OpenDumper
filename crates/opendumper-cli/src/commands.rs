@@ -1,13 +1,14 @@
 //! Command dispatch and exit-code mapping.
 
 use opendumper_app::{
-    AppService, CheckStatus, DiscDumper, DumpOptions, DumpProgress, DumpRequest, OutputPolicy,
+    AppService, CheckStatus, DiscDumper, DumpOptions, DumpProgress, DumpRequest, FileImage,
+    OutputPolicy, identify, unavailable,
 };
 use opendumper_core::{ErrorCode, OpenDumperError};
 use opendumper_platform_linux::LinuxDriveEnumerator;
-use opendumper_platform_linux::cdrdao::CdrdaoDumper;
+use opendumper_platform_linux::cdrdao::{CdrdaoDumper, analyze_toc};
 
-use crate::cli::{Cli, Command, DumpArgs, ImageFormat};
+use crate::cli::{Cli, Command, DumpArgs, ImageFormat, InspectArgs};
 use crate::output;
 
 /// Process exit codes. These are part of the CLI contract.
@@ -65,6 +66,9 @@ fn print_dump_result(result: &opendumper_app::DumpResult) {
     println!("bytes:     {}", result.data_bytes);
     println!("sha256:    {}", result.data_sha256);
     println!("quality:   {}", result.quality.as_str());
+    println!("platform:  {}", result.identification.platform().as_str());
+    println!("media:     {}", result.identification.media_type().as_str());
+    println!("identified:{}", result.identification.status().as_str());
     for limitation in &result.limitations {
         println!("limitation: {limitation}");
     }
@@ -118,6 +122,55 @@ fn run_dump(cli: &Cli, args: &DumpArgs) -> Result<i32, OpenDumperError> {
 
 fn internal(error: &serde_json::Error) -> OpenDumperError {
     OpenDumperError::new(ErrorCode::Internal, error.to_string())
+}
+
+fn print_identification(identification: &opendumper_app::Identification) {
+    println!("platform:  {}", identification.platform().as_str());
+    println!("media:     {}", identification.media_type().as_str());
+    println!("status:    {}", identification.status().as_str());
+    println!("detector:  {}", identification.detector_version());
+    for evidence in identification.evidence() {
+        println!("evidence:  {}: {}", evidence.detector(), evidence.detail());
+    }
+}
+
+fn run_inspect(cli: &Cli, args: &InspectArgs) -> Result<i32, OpenDumperError> {
+    if let Some(input) = &args.input {
+        let toc = if input.is_dir() {
+            input.join("disc.toc")
+        } else {
+            input.clone()
+        };
+        let analysis = analyze_toc(&toc)?;
+        let identification = if let Some(data_file) = &analysis.data_file {
+            let mut image = FileImage::open(data_file)?;
+            identify(
+                &mut image,
+                analysis.data_track.as_ref(),
+                analysis.media_type,
+            )
+        } else {
+            unavailable(analysis.media_type, "TOC has no data file")
+        };
+        if cli.json {
+            println!(
+                "{}",
+                output::success_json(&identification).map_err(|error| internal(&error))?
+            );
+        } else {
+            print_identification(&identification);
+        }
+        return Ok(0);
+    }
+    if args.drive.is_some() {
+        let service = AppService::new(LinuxDriveEnumerator, env!("CARGO_PKG_VERSION"));
+        service.not_implemented("inspect --drive")?;
+        return Ok(0);
+    }
+    Err(OpenDumperError::new(
+        ErrorCode::InvalidArgument,
+        "inspect requires --input or --drive",
+    ))
 }
 
 /// Run one CLI invocation and return the process exit code.
@@ -183,7 +236,7 @@ pub fn run(cli: &Cli) -> Result<i32, OpenDumperError> {
             Ok(0)
         }
         Command::Dump(args) => run_dump(cli, args),
-        Command::Inspect(_) => service.not_implemented("inspect").map(|()| 0),
+        Command::Inspect(args) => run_inspect(cli, args),
         Command::Identify(_) => service.not_implemented("identify").map(|()| 0),
         Command::Plan(_) => service.not_implemented("plan").map(|()| 0),
         Command::Status(_) => service.not_implemented("status").map(|()| 0),

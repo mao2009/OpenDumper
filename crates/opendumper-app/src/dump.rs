@@ -11,6 +11,7 @@ use opendumper_core::{OpenDumperError, QualityState};
 use serde::Serialize;
 
 use crate::api::{OutputPolicy, OutputRequest};
+use crate::identify::Identification;
 
 /// Options for one dump.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,6 +174,8 @@ pub struct DumpResult {
     pub quality: QualityState,
     /// What could not be determined.
     pub limitations: Vec<String>,
+    /// Best-effort platform identification. Independent of quality.
+    pub identification: Identification,
 }
 
 /// A backend that can produce a dump artifact.

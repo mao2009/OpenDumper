@@ -73,8 +73,11 @@ pub enum Command {
 #[derive(Debug, Args)]
 pub struct InspectArgs {
     /// Device path, for example /dev/sr0.
-    #[arg(long, default_value = "/dev/sr0")]
-    pub drive: PathBuf,
+    #[arg(long, conflicts_with = "input")]
+    pub drive: Option<PathBuf>,
+    /// Existing BIN/TOC dump or its directory.
+    #[arg(long)]
+    pub input: Option<PathBuf>,
 }
 
 /// Arguments selecting a media source.
