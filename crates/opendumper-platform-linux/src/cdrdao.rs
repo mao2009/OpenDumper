@@ -321,7 +321,7 @@ impl DiscDumper for CdrdaoDumper {
                     }
                     validate_cue(&toc_path, &cue, &validated_data)?;
 
-                    let ranges = audio_ranges(&toc_path, fs::metadata(&validated_data)?.len())?;
+                    let ranges = audio_ranges(&toc_path, &validated_data)?;
                     let stage = work.path().join("final");
                     fs::create_dir(&stage)?;
                     if ranges.is_empty() {
@@ -355,6 +355,12 @@ impl DiscDumper for CdrdaoDumper {
                 progress(DumpProgress::Committed {
                     path: plan.path().to_path_buf(),
                 });
+                // The artifact is already committed. A cleanup failure must be
+                // reported but must not turn a successful dump into a failure.
+                let cleanup_warning = work
+                    .cleanup()
+                    .err()
+                    .map(|error| error.message().to_string());
                 let mut limitations = vec![
                     "backend exit and TOC/data consistency only; no C2, audio offset or Redump verification".to_string(),
                     "quality is READ_COMPLETE, not VERIFIED".to_string(),
@@ -374,6 +380,9 @@ impl DiscDumper for CdrdaoDumper {
                     limitations.push(
                         "platform could not be identified; the dump remains valid".to_string(),
                     );
+                }
+                if let Some(warning) = cleanup_warning {
+                    limitations.push(format!("temporary files were not removed: {warning}"));
                 }
                 Ok(DumpResult {
                     backend: "cdrdao".to_string(),
@@ -757,9 +766,14 @@ fn parse_toc_tracks(path: &Path) -> Result<Vec<TocTrackInfo>, OpenDumperError> {
             current = Some(TocBuilder::new(TrackFormat::from_toc(mode)?));
             continue;
         }
-        let builder = current
-            .as_mut()
-            .ok_or_else(|| invalid("TOC command outside a track"))?;
+        let Some(builder) = current.as_mut() else {
+            // Global disc metadata (CD_ROM, CATALOG, CD-TEXT blocks) may
+            // precede the first track, as in every cdrdao-generated TOC.
+            if is_ignorable_toc(line) {
+                continue;
+            }
+            return Err(invalid("TOC command outside a track"));
+        };
         if let Some(value) = line.strip_prefix("START ") {
             let frames = parse_frames(value.trim())?;
             if !builder.pregap_seen {
@@ -1093,15 +1107,47 @@ struct AudioRange {
 }
 
 impl AudioRange {
-    fn end(self) -> u64 {
-        self.start + self.length
+    fn end(self) -> Result<u64, OpenDumperError> {
+        self.start
+            .checked_add(self.length)
+            .ok_or_else(|| invalid("audio range overflows"))
     }
 }
 
+/// Validate ranges before they are used to read or write an image.
+///
+/// This is repeated at the swap/verify boundary so a direct caller cannot
+/// bypass the checks done while the ranges are derived from the TOC.
+fn validate_audio_ranges(size: u64, ranges: &[AudioRange]) -> Result<(), OpenDumperError> {
+    let mut position = 0_u64;
+    for range in ranges {
+        if range.length == 0 {
+            return Err(invalid("audio range is empty"));
+        }
+        if !range.start.is_multiple_of(2) || !range.length.is_multiple_of(2) {
+            return Err(invalid("audio range is not 16-bit sample aligned"));
+        }
+        if range.start < position {
+            return Err(invalid("audio ranges overlap or are not sorted"));
+        }
+        let end = range.end()?;
+        if end > size {
+            return Err(invalid("audio range extends past the data file"));
+        }
+        position = end;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)] // One linear TOC scan with per-track state.
-fn audio_ranges(toc_path: &Path, data_size: u64) -> Result<Vec<AudioRange>, OpenDumperError> {
+fn audio_ranges(toc_path: &Path, data_path: &Path) -> Result<Vec<AudioRange>, OpenDumperError> {
     let text = fs::read_to_string(toc_path)?;
     let base = fs::canonicalize(toc_path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let data_file = fs::canonicalize(data_path)?;
+    if !data_file.starts_with(&base) {
+        return Err(invalid("data file is outside the TOC directory"));
+    }
+    let data_size = fs::metadata(&data_file)?.len();
     let mut tracks: Vec<(u8, Option<u64>, Option<PathBuf>)> = Vec::new();
     let mut current: Option<(usize, Option<u64>, Option<u64>)> = None;
     let mut pending: Vec<(usize, Option<u64>, Option<u64>)> = Vec::new();
@@ -1189,6 +1235,9 @@ fn audio_ranges(toc_path: &Path, data_size: u64) -> Result<Vec<AudioRange>, Open
         if !file.starts_with(&base) {
             return Err(invalid("TOC audio reference escapes the work directory"));
         }
+        if file != data_file {
+            return Err(invalid("TOC audio reference does not match the data file"));
+        }
         let rest = rest.split("//").next().unwrap_or(rest);
         let tokens: Vec<&str> = rest.split_whitespace().collect();
         if tokens.first() == Some(&"SWAP") {
@@ -1267,6 +1316,11 @@ fn finish_audio_range(
         // Silence/zero-only audio track: no file data to swap.
         return Ok(());
     };
+    if start >= data_size {
+        return Err(invalid(
+            "audio track starts at or past the end of the data file",
+        ));
+    }
     let track_end = match tracks.get(index + 1) {
         Some((_, Some(next_start), Some(next_file))) => {
             let Some((_, _, Some(track_file))) = tracks.get(index) else {
@@ -1286,7 +1340,12 @@ fn finish_audio_range(
     let Some(track_end) = track_end else {
         return Err(invalid("audio track end is unknown; refusing to convert"));
     };
-    let length = length.unwrap_or_else(|| track_end.saturating_sub(start));
+    let length = match length {
+        Some(length) => length,
+        None => track_end
+            .checked_sub(start)
+            .ok_or_else(|| invalid("audio track ends before it starts"))?,
+    };
     let end = start
         .checked_add(length)
         .ok_or_else(|| invalid("audio range overflows"))?;
@@ -1314,10 +1373,14 @@ fn push_audio_range(
     if length == 0 {
         return Err(invalid("audio track is empty"));
     }
-    if let Some(previous) = ranges.last()
-        && start < previous.end()
-    {
-        return Err(invalid("audio track ranges overlap"));
+    start
+        .checked_add(length)
+        .ok_or_else(|| invalid("audio range overflows"))?;
+    if let Some(previous) = ranges.last() {
+        let previous_end = previous.end()?;
+        if start < previous_end {
+            return Err(invalid("audio track ranges overlap"));
+        }
     }
     ranges.push(AudioRange { start, length });
     Ok(())
@@ -1329,6 +1392,7 @@ fn swap_audio_ranges(
     ranges: &[AudioRange],
 ) -> Result<(), OpenDumperError> {
     let size = fs::metadata(source)?.len();
+    validate_audio_ranges(size, ranges)?;
     let mut input = File::open(source)?;
     let mut output = fs::OpenOptions::new()
         .write(true)
@@ -1336,12 +1400,13 @@ fn swap_audio_ranges(
         .open(destination)?;
     let mut position = 0_u64;
     for range in ranges {
-        if range.end() > size {
-            return Err(invalid("audio range extends past the data file"));
-        }
-        copy_exact(&mut input, &mut output, range.start - position)?;
+        let gap = range
+            .start
+            .checked_sub(position)
+            .ok_or_else(|| invalid("audio ranges overlap or are not sorted"))?;
+        copy_exact(&mut input, &mut output, gap)?;
         swap_exact(&mut input, &mut output, range.length)?;
-        position = range.end();
+        position = range.end()?;
     }
     copy_exact(&mut input, &mut output, size - position)?;
     output.sync_all()?;
@@ -1391,11 +1456,16 @@ fn verify_swapped(
     let mut original = File::open(source)?;
     let mut converted = File::open(swapped)?;
     let size = fs::metadata(source)?.len();
+    validate_audio_ranges(size, ranges)?;
     let mut position = 0_u64;
     for range in ranges {
-        compare_direct(&mut original, &mut converted, range.start - position)?;
+        let gap = range
+            .start
+            .checked_sub(position)
+            .ok_or_else(|| invalid("audio ranges overlap or are not sorted"))?;
+        compare_direct(&mut original, &mut converted, gap)?;
         compare_swapped(&mut original, &mut converted, range.length)?;
-        position = range.end();
+        position = range.end()?;
     }
     compare_direct(&mut original, &mut converted, size - position)?;
     Ok(())
@@ -2428,8 +2498,7 @@ exit 0"#
         let toc = std::env::var("OPD_EXTERNAL_TOC").expect("OPD_EXTERNAL_TOC");
         let bin = std::env::var("OPD_EXTERNAL_BIN").expect("OPD_EXTERNAL_BIN");
         let bin = PathBuf::from(bin);
-        let ranges =
-            audio_ranges(Path::new(&toc), fs::metadata(&bin).unwrap().len()).expect("audio ranges");
+        let ranges = audio_ranges(Path::new(&toc), &bin).expect("audio ranges");
         assert!(
             !ranges.is_empty(),
             "real Mixed Mode disc must contain audio"
@@ -2753,5 +2822,384 @@ exit 0"#
             analysis.data_track.expect("data").end(),
             TrackEnd::Confirmed(2352)
         );
+    }
+
+    // ---------------------------------------------------------------------
+    // Independent audio-range oracle.
+    //
+    // Expected ranges are hand-written literals and the expected bytes come
+    // from `oracle_swap`, which only uses those literals. Neither calls the
+    // production range extraction or byte swap to derive expectations.
+    // ---------------------------------------------------------------------
+
+    const SECTOR: usize = 2352;
+
+    /// Deterministic, asymmetric byte pattern so a wrong range is visible.
+    fn oracle_image(sectors: usize) -> Vec<u8> {
+        (0..sectors * SECTOR)
+            .map(|index| u8::try_from((index * 37 + 11) % 251).expect("byte"))
+            .collect()
+    }
+
+    /// Reference swap: byte-pair swap inside each explicit range only.
+    fn oracle_swap(data: &[u8], ranges: &[(u64, u64)]) -> Vec<u8> {
+        let mut out = data.to_vec();
+        for &(start, length) in ranges {
+            let start = usize::try_from(start).expect("start");
+            let end = start + usize::try_from(length).expect("length");
+            assert!(end <= out.len());
+            let mut index = start;
+            while index + 1 < end {
+                out.swap(index, index + 1);
+                index += 2;
+            }
+        }
+        out
+    }
+
+    fn write_oracle_input(
+        scratch: &Scratch,
+        toc: &str,
+        sectors: usize,
+    ) -> (PathBuf, PathBuf, Vec<u8>) {
+        let bin = scratch.path().join("disc.bin");
+        let data = oracle_image(sectors);
+        fs::write(&bin, &data).expect("bin");
+        let toc_path = scratch.path().join("disc.toc");
+        fs::write(&toc_path, toc).expect("toc");
+        (toc_path, bin, data)
+    }
+
+    fn assert_audio_case(name: &str, toc: &str, sectors: usize, expected: &[(u64, u64)]) {
+        let scratch = Scratch::new(name);
+        let (toc_path, bin, data) = write_oracle_input(&scratch, toc, sectors);
+        let ranges = audio_ranges(&toc_path, &bin).expect("audio ranges");
+        let actual: Vec<(u64, u64)> = ranges
+            .iter()
+            .map(|range| (range.start, range.length))
+            .collect();
+        assert_eq!(actual, expected, "extracted ranges");
+
+        let swapped = scratch.path().join("swapped.bin");
+        swap_audio_ranges(&bin, &swapped, &ranges).expect("swap");
+        verify_swapped(&bin, &swapped, &ranges).expect("verify");
+        assert_eq!(
+            fs::read(&swapped).expect("read"),
+            oracle_swap(&data, expected),
+            "converted bytes"
+        );
+
+        let back = scratch.path().join("back.bin");
+        swap_audio_ranges(&swapped, &back, &ranges).expect("reverse");
+        assert_eq!(fs::read(&back).expect("read"), data, "reversible");
+    }
+
+    fn assert_audio_rejected(name: &str, toc: &str, sectors: usize) {
+        let scratch = Scratch::new(name);
+        let (toc_path, bin, _) = write_oracle_input(&scratch, toc, sectors);
+        assert!(
+            audio_ranges(&toc_path, &bin).is_err(),
+            "TOC must be refused: {toc}"
+        );
+    }
+
+    #[test]
+    fn oracle_audio_only_final_track() {
+        assert_audio_case(
+            "oracle-audio-only",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:05\n",
+            5,
+            &[(0, 5 * 2352)],
+        );
+    }
+
+    #[test]
+    fn oracle_data_then_audio() {
+        assert_audio_case(
+            "oracle-data-audio",
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:04\n",
+            6,
+            &[(4704, 4 * 2352)],
+        );
+    }
+
+    #[test]
+    fn oracle_audio_then_data_final_track_is_data() {
+        assert_audio_case(
+            "oracle-audio-data",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #4704 00:00:04\n",
+            6,
+            &[(0, 2 * 2352)],
+        );
+    }
+
+    #[test]
+    fn oracle_data_audio_data() {
+        assert_audio_case(
+            "oracle-data-audio-data",
+            "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:03\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #11760 00:00:04\n",
+            9,
+            &[(4704, 3 * 2352)],
+        );
+    }
+
+    #[test]
+    fn oracle_audio_audio() {
+        assert_audio_case(
+            "oracle-audio-audio",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:03\n",
+            5,
+            &[(0, 4704), (4704, 3 * 2352)],
+        );
+    }
+
+    #[test]
+    fn oracle_multiple_mixed_tracks() {
+        assert_audio_case(
+            "oracle-mixed",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #4704 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #9408 0 00:00:03\nTRACK MODE2_RAW\nDATAFILE \"disc.bin\" #16464 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #21168 0 00:00:04\n",
+            13,
+            &[(0, 4704), (9408, 7056), (21168, 9408)],
+        );
+    }
+
+    #[test]
+    fn oracle_pregap_is_not_file_audio() {
+        assert_audio_case(
+            "oracle-pregap",
+            "TRACK AUDIO\nPREGAP 00:00:02\nFILE \"disc.bin\" 0 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #4704 00:00:02\n",
+            4,
+            &[(0, 2 * 2352)],
+        );
+    }
+
+    #[test]
+    fn oracle_silence_only_track_has_no_file_range() {
+        assert_audio_case(
+            "oracle-silence-only",
+            "TRACK AUDIO\nSILENCE 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:02\n",
+            2,
+            &[],
+        );
+    }
+
+    #[test]
+    fn oracle_data_track_bytes_are_unchanged() {
+        let scratch = Scratch::new("oracle-data-unchanged");
+        let toc = "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" #4704 0 00:00:03\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #11760 00:00:02\n";
+        let (toc_path, bin, data) = write_oracle_input(&scratch, toc, 7);
+        let ranges = audio_ranges(&toc_path, &bin).expect("ranges");
+        let swapped = scratch.path().join("swapped.bin");
+        swap_audio_ranges(&bin, &swapped, &ranges).expect("swap");
+        let converted = fs::read(&swapped).expect("read");
+        assert_eq!(converted.len(), data.len());
+        // Hand-written data-track spans: track 1 and track 3.
+        for span in [0..2 * SECTOR, 5 * SECTOR..7 * SECTOR] {
+            assert_eq!(converted[span.clone()], data[span], "data must not change");
+        }
+        // The audio span is the only one that differs.
+        assert_ne!(
+            converted[2 * SECTOR..5 * SECTOR],
+            data[2 * SECTOR..5 * SECTOR]
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_unknown_next_boundary() {
+        assert_audio_rejected(
+            "reject-unknown-boundary",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:02\nTRACK AUDIO\nSILENCE 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #4704 00:00:02\n",
+            4,
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_unknown_next_boundary_without_explicit_length() {
+        assert_audio_rejected(
+            "reject-unknown-boundary-no-length",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0\nTRACK AUDIO\nSILENCE 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #4704 00:00:02\n",
+            4,
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_explicit_length_past_boundary() {
+        assert_audio_rejected(
+            "reject-length-past",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #7056 00:00:01\n",
+            5,
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_explicit_length_before_boundary() {
+        assert_audio_rejected(
+            "reject-length-before",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:01\nTRACK MODE1_RAW\nDATAFILE \"disc.bin\" #4704 00:00:02\n",
+            5,
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_boundary_in_another_file() {
+        let scratch = Scratch::new("reject-other-file");
+        let bin = scratch.path().join("disc.bin");
+        fs::write(&bin, oracle_image(4)).expect("bin");
+        fs::write(scratch.path().join("other.bin"), oracle_image(2)).expect("other");
+        let toc = scratch.path().join("disc.toc");
+        fs::write(
+            &toc,
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:02\nTRACK MODE1_RAW\nDATAFILE \"other.bin\" #0 00:00:02\n",
+        )
+        .expect("toc");
+        assert!(audio_ranges(&toc, &bin).is_err());
+    }
+
+    #[test]
+    fn audio_ranges_rejects_audio_reference_to_another_file() {
+        let scratch = Scratch::new("reject-audio-other-file");
+        let bin = scratch.path().join("disc.bin");
+        fs::write(&bin, oracle_image(2)).expect("bin");
+        fs::write(scratch.path().join("other.bin"), oracle_image(2)).expect("other");
+        let toc = scratch.path().join("disc.toc");
+        fs::write(&toc, "TRACK AUDIO\nFILE \"other.bin\" 0 00:00:02\n").expect("toc");
+        assert!(audio_ranges(&toc, &bin).is_err());
+    }
+
+    #[test]
+    fn audio_ranges_rejects_range_past_the_bin() {
+        assert_audio_rejected(
+            "reject-past-bin",
+            "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:10\n",
+            5,
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_start_at_or_past_the_bin() {
+        assert_audio_rejected(
+            "reject-start-past-bin",
+            "TRACK AUDIO\nFILE \"disc.bin\" #4704 00:00:01\n",
+            2,
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_unaligned_start() {
+        assert_audio_rejected(
+            "reject-unaligned",
+            "TRACK AUDIO\nFILE \"disc.bin\" #2353 00:00:01\n",
+            2,
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_overflowing_start() {
+        let offset = (u64::MAX / 2352) * 2352;
+        assert_audio_rejected(
+            "reject-overflow",
+            &format!("TRACK AUDIO\nFILE \"disc.bin\" #{offset} 00:00:01\n"),
+            2,
+        );
+    }
+
+    #[test]
+    fn audio_ranges_rejects_invalid_toc_forms() {
+        let cases = [
+            "TRACK AUDIO\nINDEX 01 00:00:00\nFILE \"disc.bin\" 0 00:00:01\n",
+            "TRACK AUDIO\nDATAFILE \"disc.bin\" 0 00:00:01\n",
+            "TRACK AUDIO\nFILE \"/etc/passwd\" 0 00:00:01\n",
+            "TRACK AUDIO\nFILE \"../disc.bin\" 0 00:00:01\n",
+            "TRACK AUDIO\nFILE \"disc.bin\" SWAP 0 00:00:01\n",
+            "TRACK AUDIO\nBOGUS COMMAND\nFILE \"disc.bin\" 0 00:00:01\n",
+        ];
+        for (index, toc) in cases.iter().enumerate() {
+            assert_audio_rejected(&format!("reject-form-{index}"), toc, 4);
+        }
+    }
+
+    #[test]
+    fn swap_rejects_invalid_ranges_without_creating_output() {
+        let scratch = Scratch::new("swap-invalid");
+        let source = scratch.path().join("source.bin");
+        fs::write(&source, vec![0_u8; 16]).expect("source");
+        let cases: [&[AudioRange]; 6] = [
+            &[
+                AudioRange {
+                    start: 2,
+                    length: 4,
+                },
+                AudioRange {
+                    start: 4,
+                    length: 2,
+                },
+            ],
+            &[
+                AudioRange {
+                    start: 4,
+                    length: 2,
+                },
+                AudioRange {
+                    start: 0,
+                    length: 2,
+                },
+            ],
+            &[AudioRange {
+                start: 0,
+                length: 3,
+            }],
+            &[AudioRange {
+                start: 0,
+                length: 0,
+            }],
+            &[AudioRange {
+                start: 0,
+                length: 18,
+            }],
+            &[AudioRange {
+                start: 1,
+                length: 2,
+            }],
+        ];
+        for (index, ranges) in cases.iter().enumerate() {
+            let destination = scratch.path().join(format!("out-{index}.bin"));
+            assert!(
+                swap_audio_ranges(&source, &destination, ranges).is_err(),
+                "case {index}"
+            );
+            assert!(!destination.exists(), "no partial output for case {index}");
+        }
+    }
+
+    #[test]
+    fn push_audio_range_rejects_overflow_and_overlap() {
+        let mut ranges = Vec::new();
+        assert!(push_audio_range(&mut ranges, Some(u64::MAX - 1), Some(4)).is_err());
+        assert_eq!(ranges.len(), 0);
+        push_audio_range(&mut ranges, Some(0), Some(4)).expect("first");
+        assert!(push_audio_range(&mut ranges, Some(2), Some(2)).is_err());
+        push_audio_range(&mut ranges, Some(4), Some(2)).expect("adjacent");
+    }
+
+    #[test]
+    fn global_toc_metadata_before_tracks_is_accepted() {
+        let toc = "CD_ROM\n\nCATALOG \"0000000000000\"\n\n// Track 1\nTRACK AUDIO\nNO COPY\nTWO_CHANNEL_AUDIO\nFILE \"disc.bin\" 0 00:00:01\n";
+        let cue = "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n";
+        validate_pair(toc, cue, 10).expect("global metadata must be accepted");
+    }
+
+    #[test]
+    fn track_commands_outside_a_track_are_still_rejected() {
+        let toc = "START 00:00:02\nTRACK AUDIO\nFILE \"disc.bin\" 0 00:00:01\n";
+        let cue = "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n";
+        assert!(validate_pair(toc, cue, 10).is_err());
+    }
+
+    #[test]
+    fn start_only_toc_is_refused_explicitly() {
+        let toc = "TRACK AUDIO\nSTART 00:00:02\nFILE \"disc.bin\" 0 00:00:02\n";
+        let cue = "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    PREGAP 00:00:02\n    INDEX 01 00:00:02\n";
+        let error = validate_pair(toc, cue, 10).expect_err("must refuse");
+        assert!(error.message().contains("cannot be proven"));
     }
 }

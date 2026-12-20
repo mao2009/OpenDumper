@@ -78,6 +78,31 @@ impl WorkDirectory {
         self.keep = true;
     }
 
+    /// Remove the work directory, reporting failure instead of ignoring it.
+    ///
+    /// The directory is kept on failure so the reported path can be inspected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the remaining path when removal fails.
+    pub fn cleanup(&mut self) -> Result<(), OpenDumperError> {
+        let result = match fs::remove_dir_all(&self.path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(OpenDumperError::new(
+                ErrorCode::Io,
+                format!(
+                    "could not remove the work directory {}: {error}",
+                    self.path.display()
+                ),
+            )),
+        };
+        // Either there is nothing left to remove or the caller was told about
+        // the failure; do not retry silently from Drop.
+        self.keep = true;
+        result
+    }
+
     /// Atomically commit a validated file from the work directory.
     ///
     /// The destination must not exist. A temporary file in the destination
@@ -397,5 +422,88 @@ mod tests {
 
         let directory_plan = plan(&scratch.path().join("d"), OutputKind::Directory);
         assert!(work.commit_file(&source_file, &directory_plan).is_err());
+    }
+
+    #[test]
+    fn cleanup_removes_the_work_directory() {
+        let scratch = Scratch::new("cleanup-explicit");
+        let mut work = WorkDirectory::create_in(scratch.path()).expect("work");
+        let path = work.path().to_path_buf();
+        fs::write(path.join("disc.bin"), b"payload").expect("file");
+        work.cleanup().expect("cleanup");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn cleanup_failure_is_reported_with_the_remaining_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = Scratch::new("cleanup-fail");
+        let mut work = WorkDirectory::create_in(scratch.path()).expect("work");
+        let path = work.path().to_path_buf();
+        fs::write(path.join("disc.bin"), b"payload").expect("file");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o500)).expect("chmod");
+        let error = work.cleanup().expect_err("must fail");
+        assert!(error.message().contains(&path.display().to_string()));
+        assert!(
+            path.exists(),
+            "the reported directory is kept for inspection"
+        );
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).expect("chmod back");
+    }
+
+    #[test]
+    fn commit_directory_copies_instead_of_hard_linking() {
+        use std::os::unix::fs::MetadataExt;
+        let scratch = Scratch::new("hardlink-copy");
+        let work = WorkDirectory::create_in(scratch.path()).expect("work");
+        let source = work.path().join("image");
+        fs::create_dir(&source).expect("dir");
+        let data = source.join("disc.bin");
+        fs::write(&data, b"payload").expect("file");
+        let alias = work.path().join("alias.bin");
+        fs::hard_link(&data, &alias).expect("hard link");
+        let destination = scratch.path().join("final");
+        let plan = plan(&destination, OutputKind::Directory);
+        work.commit_directory(&source, &plan).expect("commit");
+        let committed = destination.join("disc.bin");
+        assert_eq!(fs::read(&committed).expect("read"), b"payload");
+        assert_ne!(
+            fs::metadata(&committed).expect("meta").ino(),
+            fs::metadata(&alias).expect("meta").ino(),
+            "the committed artifact must not share the work inode"
+        );
+        drop(work);
+        assert_eq!(fs::read(&committed).expect("read"), b"payload");
+    }
+
+    #[test]
+    fn commit_file_refuses_destination_hard_linked_to_source() {
+        let scratch = Scratch::new("hardlink-dest");
+        let work = WorkDirectory::create_in(scratch.path()).expect("work");
+        let source = work.path().join("image.bin");
+        fs::write(&source, b"payload").expect("source");
+        let destination = scratch.path().join("final.bin");
+        let plan = plan(&destination, OutputKind::File);
+        // Create the destination after planning: commit must still refuse it.
+        fs::hard_link(&source, &destination).expect("hard link");
+        let error = work.commit_file(&source, &plan).expect_err("must refuse");
+        assert!(error.message().contains("destination already exists"));
+        assert_eq!(fs::read(&destination).expect("read"), b"payload");
+        assert_eq!(fs::read(&source).expect("read"), b"payload");
+    }
+
+    #[test]
+    fn commit_file_refuses_symlinked_destination() {
+        let scratch = Scratch::new("symlink-dest");
+        let work = WorkDirectory::create_in(scratch.path()).expect("work");
+        let source = work.path().join("image.bin");
+        fs::write(&source, b"payload").expect("source");
+        let target = scratch.path().join("target.bin");
+        fs::write(&target, b"original").expect("target");
+        let destination = scratch.path().join("final.bin");
+        let plan = plan(&destination, OutputKind::File);
+        std::os::unix::fs::symlink(&target, &destination).expect("symlink");
+        assert!(work.commit_file(&source, &plan).is_err());
+        assert_eq!(fs::read(&target).expect("read"), b"original");
     }
 }
