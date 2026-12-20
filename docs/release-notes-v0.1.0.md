@@ -22,7 +22,7 @@ discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
 ## Requirements
 
 - Linux, x86_64.
-- glibc 2.39 or newer for the published binary (it references symbols up to
+- glibc 2.39 or newer for the prebuilt binary (it references symbols up to
   `GLIBC_2.39`). Older glibc cannot load the binary; other distributions are
   **not verified**.
 - cdrdao 1.2.x for `dump`.
@@ -30,7 +30,7 @@ discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
 
 ## Distribution
 
-The planned binary distribution is a portable archive on GitHub Releases:
+The binary distribution is a portable archive on GitHub Releases:
 
 ```text
 opendumper-0.1.0-x86_64-unknown-linux-gnu.tar.gz
