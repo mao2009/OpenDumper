@@ -80,7 +80,7 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
 ### 6.1 現状
 
 - 4 種 (architecture, documentation, knowledge-base, quality-scope) は `tools/analyzers/` で完全 SHA 固定。
-- GitHub Actions の `Analyzers` は実行される。**required status check への登録は未実施** (branch protection 未設定)。
+- GitHub Actions の `Analyzers` は Required Check として登録済み。
 - 2026-12-19 の結果:
   - architecture: PASS (UNRESOLVED あり)
   - documentation: PASS_WORKTREE_ONLY (base に契約なし)
@@ -92,7 +92,7 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
 1. この PR をマージし、`main` に契約ファイルを導入する。
 2. 次の PR から documentation analyzer が base 契約を使った差分検証を行えることを確認する。
 3. フォローアップ Issue #3 で `documentation.contract.json` の `protected.paths` に契約ファイル自身を戻す。
-4. Analyzer の job 名 `Analyzers` を Required Check として登録する (改名は完了済み)。
+4. Analyzer の job 名 `Analyzers` を Required Check として登録する (完了)。
 5. GitHub の branch protection / ruleset で以下の required checks を設定する (Owner 承認後):
    - Rust (fmt, clippy, test, build)
    - MSRV (1.88)
@@ -101,7 +101,7 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
    - Analyzers
 6. required check を有効にした後、Draft を解除する前に全 check が最終 HEAD で成功していることを確認する。
 
-2026-12-20 時点: workflow と job 名は `Analyzers` に変更済み。branch protection は未設定 (main は無保護)。#3 は Required Check 適用までクローズしない。
+2026-12-20: workflow と job 名は `Analyzers`。branch protection は適用済み (Owner 承認)。Required Checks は 5 件で、API 上も一致を確認した。#3 は完了。
 
 **この PR の PASS_WORKTREE_ONLY は bootstrap 例外であり、恒久的な回避策にしない。**
 branch protection の変更はこのリポジトリからは行っていない。

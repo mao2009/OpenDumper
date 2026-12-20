@@ -59,6 +59,7 @@ The CLI supports `--json` for machine-readable output. Image-format selection
 
 ## Documentation
 
+- [MVP usage, constraints and acceptance](docs/mvp.md)
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [CLI design](docs/cli.md) / [MCP design](docs/mcp.md)

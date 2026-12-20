@@ -195,9 +195,12 @@ architecture-analyzer-rs の pinned revision は baseline モデルを持つが�
 ファイルを読まない (upstream `docs/known-limitations.md`)。そのため本リポジトリの
 `architecture_baseline.py` で比較する。upstream が CLI 対応した時点で置き換えを検討する。
 
-### 9.4 Branch protection 設定計画 (未適用)
+### 9.4 Branch protection 設定 (適用済み)
 
-現状 (2026-12-20 時点、読み取り専用調査): `main` は保護されていない。branch protection なし、ruleset なし。
+2026-12-20: `main` の branch protection を適用済み (Owner 承認)。設定は API で確認済み:
+PR 必須、strict、Required Checks 5 件 (app_id 15368 = github-actions)、管理者 bypass 無効、
+force push / branch deletion 無効、必須レビュー承認 0、未解決会話の解決必須。
+適用前は保護なし・ruleset なしだった。証跡はリポジトリ外に保存している。
 
 追加を提案する Required Checks:
 
