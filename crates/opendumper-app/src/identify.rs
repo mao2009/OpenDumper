@@ -1173,7 +1173,6 @@ mod tests {
         assert_eq!(result.status(), IdentificationStatus::Unknown);
     }
 
-    use super::*;
     use crate::dump::DumpResult;
     use opendumper_core::QualityState;
     use std::path::PathBuf;
