@@ -103,7 +103,9 @@ opendumper dump \
 | `--timeout-seconds N` | 1〜86400 (既定 1800) |
 | `--cdrdao PATH` | cdrdao の明示パス。信頼できる運用者入力のみ |
 
-`bin-cue` は `toc2cue` を用いて実装済み（TOC との意味的同等性を検証）。`chd` は `NOT_IMPLEMENTED`。
+`bin-cue` は `toc2cue` を用いて実装済み（TOC との意味的同等性を検証）。
+音声トラックを含む媒体は音声バイトオーダーの互換性が未確定のため拒否し、`bin-toc` を案内する。
+`chd` は `NOT_IMPLEMENTED`。
 
 ### 3.3 保存済みイメージの解析
 
