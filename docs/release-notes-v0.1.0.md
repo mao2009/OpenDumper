@@ -25,7 +25,8 @@ discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
 
 - Linux, x86_64.
 - glibc 2.39 or newer for the published binary (it references symbols up to
-  `GLIBC_2.39`). Older glibc and other distributions are **not verified**.
+  `GLIBC_2.39`). Older glibc cannot load the binary; other distributions are
+  **not verified**.
 - cdrdao 1.2.x for `dump`.
 - toc2cue (from the cdrdao package) for `--format bin-cue`.
 

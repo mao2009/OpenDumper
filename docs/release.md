@@ -14,6 +14,7 @@
 APPROVED_SHA=<Owner が承認した 40 桁の完全 SHA>
 version=$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version = /{gsub(/[",]/,"",$3);print $3;exit}' Cargo.toml)
 export APPROVED_SHA version
+test -n "$version"                                # 空ならここで停止
 
 test "$APPROVED_SHA" = "$(git rev-parse HEAD)"                 # 作業 HEAD
 test "$APPROVED_SHA" = "$(git rev-parse origin/main)"          # 最新 main
@@ -114,19 +115,20 @@ dist/v<version>-<approved sha の先頭 12 桁>/
 再実行時は既存ディレクトリを削除せず、別の場所へ移動してから実行する。
 
 `package.sh` は ShellCheck 未導入のため、リリース前に `bash -n` と上記の
-異常系（再実行・混入・改変）を手動で確認する。CI 自動化は Issue #41 の後続。
+異常系（再実行・混入・改変）を手動で確認する。CI 自動化は後続管理とする。
 
 ## 6. チェックサム検証 (CR-68)
 
 ```sh
-( cd "dist/v$version-${APPROVED_SHA:0:12}" && sha256sum -c SHA256SUMS )
+dist="dist/v$version-${APPROVED_SHA:0:12}"
+( cd "$dist" && sha256sum -c SHA256SUMS )
 ```
 
 改変検出の確認（成果物を壊さずコピーで行う）:
 
 ```sh
 tamper=$(mktemp -d)
-cp ./*.tar.gz SHA256SUMS "$tamper/"
+cp "$dist"/*.tar.gz "$dist"/SHA256SUMS "$tamper/"
 printf 'X' | dd of="$tamper/opendumper-$version-x86_64-unknown-linux-gnu.tar.gz" \
     bs=1 seek=100 conv=notrunc status=none
 ( cd "$tamper" && ! sha256sum -c SHA256SUMS )
@@ -172,6 +174,7 @@ git ls-remote --tags origin "refs/tags/v$version"
 ## 9. ダウンロード後の検証とインストール (CR-74)
 
 ```sh
+version=0.1.0                   # 検証する Release に合わせる (単独実行時)
 mkdir -p "$HOME/.local/bin"
 tmp=$(mktemp -d)
 cd "$tmp"
