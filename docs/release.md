@@ -12,7 +12,8 @@
 
 ```sh
 APPROVED_SHA=<Owner が承認した 40 桁の完全 SHA>
-export APPROVED_SHA
+version=$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version = /{gsub(/[",]/,"",$3);print $3;exit}' Cargo.toml)
+export APPROVED_SHA version
 
 test "$APPROVED_SHA" = "$(git rev-parse HEAD)"                 # 作業 HEAD
 test "$APPROVED_SHA" = "$(git rev-parse origin/main)"          # 最新 main
@@ -35,7 +36,8 @@ test -z "$(git status --porcelain)"                            # 作業ツリー
 - タグ `v<version>` がまだ存在しない:
 
 ```sh
-! git rev-parse -q --verify "refs/tags/v$version"
+! git rev-parse -q --verify "refs/tags/v$version"          # ローカル
+! git ls-remote --exit-code --tags origin "refs/tags/v$version"  # リモート
 ```
 
 ## 3. ローカル検証
@@ -111,11 +113,13 @@ dist/v<version>-<approved sha の先頭 12 桁>/
 
 再実行時は既存ディレクトリを削除せず、別の場所へ移動してから実行する。
 
+`package.sh` は ShellCheck 未導入のため、リリース前に `bash -n` と上記の
+異常系（再実行・混入・改変）を手動で確認する。CI 自動化は Issue #41 の後続。
+
 ## 6. チェックサム検証 (CR-68)
 
 ```sh
-cd "dist/v$version-${APPROVED_SHA:0:12}"
-sha256sum -c SHA256SUMS
+( cd "dist/v$version-${APPROVED_SHA:0:12}" && sha256sum -c SHA256SUMS )
 ```
 
 改変検出の確認（成果物を壊さずコピーで行う）:
@@ -137,7 +141,6 @@ rm -rf "$tamper"
 Owner の承認後に、承認 SHA を指す注釈付きタグを作る。
 
 ```sh
-version=<version>
 git rev-parse -q --verify "refs/tags/v$version" && { echo "tag exists"; exit 1; }
 git tag -a "v$version" "$APPROVED_SHA" -m "OpenDumper v$version"
 git push origin "v$version"
@@ -154,13 +157,13 @@ git ls-remote --tags origin "refs/tags/v$version"
 タグが既に存在することを前提に、`--verify-tag` でタグの自動作成を防ぐ。
 
 ```sh
-cd "dist/v$version-${APPROVED_SHA:0:12}"
-gh release create "v$version" \
+( cd "dist/v$version-${APPROVED_SHA:0:12}" && \
+  gh release create "v$version" \
     --verify-tag \
     --title "OpenDumper v$version" \
-    --notes-file ../../docs/release-notes-v$version.md \
+    --notes-file "$OLDPWD/docs/release-notes-v$version.md" \
     opendumper-$version-x86_64-unknown-linux-gnu.tar.gz \
-    SHA256SUMS
+    SHA256SUMS )
 ```
 
 - `SHA256SUMS` を必ず Release に添付する。
@@ -169,7 +172,6 @@ gh release create "v$version" \
 ## 9. ダウンロード後の検証とインストール (CR-74)
 
 ```sh
-version=<version>
 mkdir -p "$HOME/.local/bin"
 tmp=$(mktemp -d)
 cd "$tmp"
@@ -182,6 +184,7 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$P
 opendumper --version
 opendumper --help >/dev/null
 opendumper doctor
+cd - >/dev/null
 rm -rf "$tmp"
 ```
 

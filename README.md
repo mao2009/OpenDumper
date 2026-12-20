@@ -59,7 +59,8 @@ cargo run -- doctor
 cargo run -- drives
 ```
 
-`dump` needs cdrdao on `PATH`; `--format bin-cue` also needs `toc2cue`.
+`dump` needs cdrdao on `PATH`; `--format bin-cue` also needs `toc2cue`. The
+prebuilt x86_64 binary requires glibc 2.39 or newer (see the release notes).
 
 The CLI supports `--json` for machine-readable output. Image-format selection
 (`dump --format bin-toc|bin-cue`; `chd` is not implemented) is separate from output encoding.

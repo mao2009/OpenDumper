@@ -24,8 +24,8 @@ discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
 ## Requirements
 
 - Linux, x86_64.
-- glibc 2.39 or newer for the published binary (verified on Ubuntu 24.04-class
-  systems). Older distributions are **not verified**.
+- glibc 2.39 or newer for the published binary (it references symbols up to
+  `GLIBC_2.39`). Older glibc and other distributions are **not verified**.
 - cdrdao 1.2.x for `dump`.
 - toc2cue (from the cdrdao package) for `--format bin-cue`.
 
@@ -55,6 +55,7 @@ install -m 755 opendumper-$version-x86_64-unknown-linux-gnu/bin/opendumper \
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 opendumper --version
 opendumper --help >/dev/null
+cd - >/dev/null
 rm -rf "$tmp"
 ```
 
