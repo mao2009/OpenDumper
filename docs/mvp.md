@@ -14,7 +14,7 @@
 | 外部ツール | cdrdao (吸い出し)。OpenDumper には同梱しない。 |
 | 光学ドライブ | MMC 準拠の CD 読み取り可能ドライブ。検証済みは `/dev/sr0` の hp HLDS DVDRW GUD1N (LD04)。 |
 | 権限 | root は原則不要。`/dev/sr0` を読めること (例: `cdrom` グループ)。 |
-| 対応媒体 | CD-ROM、CD-DA、Mixed Mode CD。PC Engine CD-ROM² 系と PS1 が対象。DVD/Blu-ray は未対応。 |
+| 対応媒体 | CD-ROM、CD-DA、Mixed Mode CD を実装。**実媒体で検証済みなのは Mixed Mode の 1 媒体のみ**。CD-ROM / CD-DA は合成テストのみ。PC Engine CD-ROM² 系と PS1 が対象。DVD/Blu-ray は未対応。 |
 
 Windows / macOS は未対応。GUI は未定・未実装。
 
@@ -26,6 +26,7 @@ Windows / macOS は未対応。GUI は未定・未実装。
 git clone https://github.com/mao2009/OpenDumper.git
 cd OpenDumper
 cargo build --release --locked
+mkdir -p "$HOME/.local/bin"
 install -m 0755 target/release/opendumper "$HOME/.local/bin/opendumper"
 ```
 
@@ -69,6 +70,7 @@ opendumper --json drives
 ### 3.2 吸い出し
 
 ```sh
+mkdir -p "$HOME/dumps"
 opendumper dump \
   --drive /dev/sr0 \
   --format bin-toc \
@@ -129,7 +131,8 @@ evidence:  pce-ipl: PC Engine CD-ROM SYSTEM signature at user-data offset 0x20 o
 ```
 
 - 出力ディレクトリは新規のみ。既存成果物を上書きしない。
-- 失敗時は作業ディレクトリを保持し、`INVALID_ARGUMENT` 等のエラーと cdrdao の stderr 末尾を表示する。
+- 事前検証エラー (既存出力、許可ルート外、不正なタイムアウト等) は `INVALID_ARGUMENT` で、作業ディレクトリを作らない。
+- cdrdao 実行・成果物検証の失敗時は作業ディレクトリを保持し、cdrdao の stderr 末尾を含む診断を表示する。
 - `disc.toc` の参照は相対パスで、作業ディレクトリ外を指さないことを検証する。
 
 ## 5. 検証と再現性
@@ -183,6 +186,8 @@ cmp "$HOME/dumps/game-01/disc.toc" "$HOME/dumps/game-02/disc.toc"
 | 権限エラー | `/dev/sr0` の所有グループを確認し、`cdrom` グループへ追加して再ログイン |
 | `output path already exists` | 新しい出力ディレクトリを指定。既存データは削除しない |
 | `output path is outside the allowed roots` | `--allow-root` を出力先の親に合わせる |
+| `output parent does not exist` | 出力先の親ディレクトリを作成する |
+| `allowed output root does not exist` | `--allow-root` のディレクトリを作成する |
 | TOC 検証失敗 | 表示された作業ディレクトリの `disc.toc`、`disc.bin`、stderr を確認 |
 | 識別が `UNKNOWN` | 吸い出し自体は成功。プラットフォーム未識別として扱う |
 | 2 回のハッシュが不一致 | ドライブ・媒体・オフセット・読み取りエラーを調査。直ちに不具合と断定しない |
@@ -191,7 +196,7 @@ cmp "$HOME/dumps/game-01/disc.toc" "$HOME/dumps/game-02/disc.toc"
 
 | 条件 | 状態 |
 | --- | --- |
-| クリーン環境でビルド可能 | 確認済み (この開発機) |
+| クリーン環境でビルド可能 | 開発機では確認済み。クリーン環境は未検証 |
 | CLI が正常起動 | 確認済み |
 | `dump` / `inspect` が利用可能 | 確認済み |
 | 実媒体の基本吸い出し | 確認済み (PC Engine 系 1 媒体) |
@@ -201,8 +206,8 @@ cmp "$HOME/dumps/game-01/disc.toc" "$HOME/dumps/game-02/disc.toc"
 | PS1 実媒体 | **未実施** (媒体提供待ち。MVP ブロッカーにしない) |
 | 既存成果物を破壊しない | 単体テスト済み |
 | エラー時に適切な終了コード | 実装・テスト済み |
-| Analyzer 全件成功 | 確認済み |
-| Required CI 全件成功 | 確認済み |
+| Analyzer 全件成功 | main / 各 PR の CI で確認 |
+| Required CI 全件成功 | branch protection 適用後の PR で確認 |
 | branch protection | 適用済み (2026-12-20) |
 | 利用手順が実装と一致 | 本文書 |
 | 既知制約の明文化 | 本文書 |

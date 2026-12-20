@@ -22,7 +22,7 @@
 | `inspect --drive PATH` | ドライブと媒体情報 | スタブ |
 | `identify --source SRC` | 媒体識別 | スタブ |
 | `plan --drive PATH` | 書き込みなしの計画表示 | スタブ |
-| `dump --drive PATH --format bin-toc --output DIR` | cdrdao による吸い出し | MVP 実装 (実媒体未検証) |
+| `dump --drive PATH --format bin-toc --output DIR` | cdrdao による吸い出し | MVP 実装。実媒体 (Mixed Mode 1 媒体) で成功 |
 | `status JOB_ID` | ジョブ状態 | スタブ |
 | `cancel JOB_ID` | キャンセル | スタブ |
 | `resume JOB_ID` | 再開 | スタブ |
@@ -160,7 +160,7 @@ opendumper mcp serve
 - cdrdao の終了コード 0 だけでは成功にしない。TOC のトラックと DATAFILE 参照を検証し、
   上書きなしで確定する。
 - 品質は `READ_COMPLETE` であり `VERIFIED` ではない。C2・オフセット・Redump 照合は未実施。
-- 実媒体での検証は Issue #4 の Owner 指定待ち。
+- 実媒体の基本吸い出しは成功済み。PS1 実媒体・C2・オフセット・Redump 照合は未検証。
 
 ## 9. 未決事項
 
