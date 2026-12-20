@@ -108,8 +108,12 @@ trap - EXIT
 - 218 automated tests, including an independent audio-range oracle for the
   track boundaries.
 - Real saved PC Engine media verified read-only through the full CLI path
-  (no optical drive access).
-- Playback/burning in real consumer software is **not yet verified**.
+  (no optical drive access), and an external libcdio CUE/BIN read matched
+  36,642,984 audio samples with 0 differences.
+- Real-media acceptance: PC Engine CD-ROM² and PlayStation (SLPS-01294) were
+  dumped and booted in Geargrafx / DuckStation by the Owner.
+- Quantitative playback comparison, burning/write compatibility and the PCE
+  BGM source kind are **not yet verified**.
 
 ## Error handling and crash safety
 
@@ -127,7 +131,8 @@ trap - EXIT
 - Little-endian PCM is the intended consumer convention, but playback and
   burning in real consumer software is still unverified (F4, Issue #41).
 - `--subchannel` cannot be combined with `bin-cue`.
-- PlayStation real media is unverified.
+- PlayStation real media is verified for one data-only disc; PS1 CD-DA
+  mixed-mode media is unverified.
 - No CHD, FLAC/MP3, music metadata or DVD support.
 - Directory commit is not atomic against a process kill (Issue #9).
 

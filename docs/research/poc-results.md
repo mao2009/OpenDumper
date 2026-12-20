@@ -2,7 +2,7 @@
 
 - 実施日: 2026-12-19
 - 環境: Zorin OS 18.2, x86_64, Rust 1.100.1, `/dev/sr0` = hp HLDS DVDRW GUD1N (LD04)
-- 実媒体アクセス: **Owner の個別許可がないため未実施**
+- 実媒体アクセス: **Owner の個別許可のもとで読み取り専用に実施** (2026-12-19〜20、`/dev/sr0`)
 - 状態語彙: `DOCUMENTED`, `SOURCE_VERIFIED`, `BUILD_VERIFIED`, `SYNTHETIC_TEST_VERIFIED`,
   `REAL_MEDIA_VERIFIED`, `NOT_VERIFIED`, `UNSUPPORTED`, `BLOCKED_OWNER_PERMISSION`, `BLOCKED_ENVIRONMENT`
 
@@ -12,8 +12,8 @@ PoC は採用可否を判断するためのものであり、正式実装では�
 
 | PoC | 内容 | 状態 | 根拠 |
 | --- | --- | --- | --- |
-| POC-01 | cdrdao で PC Engine CD | `BLOCKED_OWNER_PERMISSION` | 実媒体と読み取り許可がない |
-| POC-02 | cdrdao で PlayStation CD | `BLOCKED_OWNER_PERMISSION` | 実媒体と読み取り許可がない |
+| POC-01 | cdrdao で PC Engine CD | `REAL_MEDIA_VERIFIED` (基本) | 吸い出し・識別・DATA 比較・CD-DA 可逆性・libcdio・エミュレーター起動 (Owner) |
+| POC-02 | cdrdao で PlayStation CD | `REAL_MEDIA_VERIFIED` (基本、DATA のみ) | 吸い出し・識別・libcdio・DuckStation 起動 (Owner)。CD-DA 混在は未検証 |
 | POC-03 | Aaru との比較 | `BLOCKED_OWNER_PERMISSION` / `BLOCKED_ENVIRONMENT` | 実媒体がなく、.NET 10 もない |
 | POC-04 | libchdman-rs で CHD 生成 | `BUILD_VERIFIED`, `SYNTHETIC_TEST_VERIFIED` | 合成 Mixed Mode BIN/CUE |
 | POC-05 | 公式 chdman との相互運用 | `BLOCKED_ENVIRONMENT` | chdman 未導入。libchdman 内の往復のみ確認 |
@@ -55,6 +55,41 @@ OpenDumper CLI の `dump --format bin-toc` を実行した。
 - Aaru との同一媒体・同一ドライブ比較 (トラック、セクタサイズ、ハッシュ、メタデータ、エラー、時間、サイズ)
 
 異なる読み取り方式の差を、根拠なく不具合と判定しない。
+
+### 2026-12-20 実媒体受入の追記
+
+Owner 許可のもと読み取り専用で再吸い出しと検証を行った。光学媒体への書き込みはない。
+「OpenDumper の検証」と「Owner のエミュレーター確認」を区別して記録する。
+
+#### PC Engine CD-ROM²
+
+- OpenDumper `dump --format bin-cue` 成功。5 tracks (AUDIO, MODE1_RAW, AUDIO, AUDIO, MODE1_RAW)。
+- BIN 505,807,008 bytes。品質 `READ_COMPLETE`。
+- OpenDumper 検証:
+  - `inspect --input` (出力ディレクトリ / CUE 単独) が `pc_engine_cd_rom2`。
+  - DATA 区間は保存済み元 BIN とバイト一致。
+  - CD-DA 区間のみバイトペア交換。逆変換で元 SHA-256 `8c444f38a7c2686f755803bddb78be340f81605754fae1ececf29d79985d25a2` を復元。
+  - libcdio の BIN/CUE 読み込みで 36,642,984 サンプルを比較し差分 0、チャンネル順維持。
+- Owner 確認: Geargrafx でゲーム起動・操作、BGM/セリフ再生。
+- 未検証: BGM 音源が CD-DA であることの明示確認、定量的な実再生比較、書き込み互換性。
+- 当初音声が出ず、YouTube 再生後に正常化した。原因は未確定で、OpenDumper の不具合とは断定しない。
+
+#### PlayStation
+
+- 対象: ブシドーブレード弐、シリアル SLPS-01294。
+- TOC: 1 track `MODE2_FORM_MIX`。`--read-raw` で `MODE2_RAW`、292,895 sectors。CD-DA なし。
+- OpenDumper `dump --format bin-toc` と `--format bin-cue` が成功。両 BIN の SHA-256 は一致 (`2c3f73c6ed6fe5854cebfab345381934f1d249b23c990c89cf254e3626fd54e5`)。BIN 688,889,040 bytes。
+- OpenDumper 検証:
+  - `inspect --input` が `playstation` / `identified` (SYSTEM.CNF + BOOT cdrom:)。
+  - libcdio が CUE を直接解釈し、全 raw セクタのハッシュがファイルと一致。
+- Owner 確認: DuckStation で起動・音声再生・操作。
+- 未検証: PS1 の CD-DA 混在媒体、書き込み互換性。
+- 当初コントローラーが反応せず、アナログコントローラー設定の変更で解消した。
+
+#### 未実施・未検証（維持）
+
+- Aaru / Redumper との比較、C2 エラー、音声オフセット補正、Redump DAT 照合、サブチャンネル、複数ドライブ、クリーン OS 環境。
+- 品質は `READ_COMPLETE` であり、媒体全体の真正性を示す `VERIFIED` ではない。
 
 ## POC-04: libchdman-rs による CHD 生成
 
