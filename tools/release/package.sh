@@ -92,10 +92,18 @@ machine=$(readelf -h "$binary" | sed -n 's/^[[:space:]]*Machine: *//p')
 "$binary" --version | grep -qx "opendumper $version" || die "binary version != $version"
 "$binary" --help >/dev/null
 
-# CR-82: the v0.1.0 distribution target supports glibc 2.39 at most.
-glibc_token=$(objdump -T "$binary" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 || true)
+# CR-82/89: the v0.1.0 distribution target supports glibc 2.39 at most.
+# The exit status of objdump is checked on its own: partial output followed by
+# a failure must never be analysed as if it were complete.
+objdump_status=0
+objdump_output=$(objdump -T "$binary" 2>/dev/null) || objdump_status=$?
+[ "$objdump_status" -eq 0 ] ||
+    die "objdump -T failed (exit $objdump_status); cannot verify the GLIBC requirement"
+glibc_versions=$(printf '%s\n' "$objdump_output" | grep -o 'GLIBC_[0-9.]*' | sort -Vu || true)
+glibc_token=$(printf '%s\n' "$glibc_versions" | tail -1)
 [ -n "$glibc_token" ] || die "cannot determine the required GLIBC symbol version"
 glibc=${glibc_token#GLIBC_}
+[[ "$glibc" =~ ^[0-9]+\.[0-9]+$ ]] || die "unparseable GLIBC version '$glibc_token'"
 lowest=$(printf '%s\n2.39\n' "$glibc" | sort -V | head -1)
 [ "$lowest" = "$glibc" ] || die "binary requires GLIBC_$glibc but v0.1.0 supports at most 2.39"
 printf 'toolchain: %s / %s\n' "$(rustc --version)" "$(cargo --version)"

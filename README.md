@@ -59,12 +59,9 @@ cargo run -- doctor
 cargo run -- drives
 ```
 
-To install the built binary for the current user (no root):
-
-```bash
-mkdir -p "$HOME/.local/bin"
-install -m 755 target/release/opendumper "$HOME/.local/bin/opendumper"
-```
+To install for the current user without root, follow the verified procedure in
+[`docs/release.md`](docs/release.md) §9. It checks the staged binary before
+replacing an existing installation.
 
 `dump` needs cdrdao on `PATH`; `--format bin-cue` also needs `toc2cue`. The
 prebuilt x86_64 binary requires glibc 2.39 or newer (see the release notes).

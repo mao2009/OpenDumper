@@ -49,28 +49,32 @@ checksum, extraction and staging all succeed.
 
 <!-- install-procedure-start -->
 ```bash
+gh release download "v$version" --pattern "$archive" --pattern "$sums"
 set -euo pipefail
 version=0.1.0                   # 検証する Release に合わせる
 archive="opendumper-$version-x86_64-unknown-linux-gnu.tar.gz"
 sums=SHA256SUMS
-gh release download "v$version" --pattern "$archive" --pattern "$sums"
-test -f "$archive"
-test -f "$sums"
-pattern=${archive//./\\.}
+test -f "$archive"             # ダウンロード済みであること
+test -f "$sums"                # SHA256SUMS 欠落は中止
+pattern=${archive//./\\.}       # 正規表現のメタ文字をエスケープ
 grep -E "^[0-9a-f]{64}  ${pattern}\$" "$sums" | sha256sum -c --strict -
 extract=$(mktemp -d)
-trap 'rm -rf "$extract"' EXIT
-tar -xzf "$archive" -C "$extract"
+staged=""
+cleanup() { [ -z "$staged" ] || rm -f "$staged"; rm -rf "$extract"; }
+trap cleanup EXIT
+tar -xzf "$archive" -C "$extract"                # 展開失敗は中止
 src="$extract/opendumper-$version-x86_64-unknown-linux-gnu/bin/opendumper"
 test -x "$src"
 mkdir -p "$HOME/.local/bin"
-staged="$HOME/.local/bin/.opendumper.new"
+# 同じファイルシステム上に一意な一時名で置き、実行確認後にだけ置換する。
+staged=$(mktemp "$HOME/.local/bin/.opendumper.XXXXXX")
 install -m 755 "$src" "$staged"
-mv "$staged" "$HOME/.local/bin/opendumper"
-"$HOME/.local/bin/opendumper" --version
-"$HOME/.local/bin/opendumper" --help >/dev/null
-rm -rf "$extract"
+"$staged" --version | grep -qx "opendumper $version"   # 実行不能・非ゼロ・不一致は中止
+"$staged" --help >/dev/null                            # 非ゼロは中止
+mv "$staged" "$HOME/.local/bin/opendumper"            # すべて成功した後だけ置換
+staged=""
 trap - EXIT
+rm -rf "$extract"
 ```
 <!-- install-procedure-end -->
 
@@ -84,9 +88,16 @@ Requires Rust 1.88 or newer:
 ```bash
 set -euo pipefail
 target=x86_64-unknown-linux-gnu
+version=$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version = /{gsub(/[",]/,"",$3);print $3;exit}' Cargo.toml)
 cargo build --release --locked --target "$target"
 mkdir -p "$HOME/.local/bin"
-install -m 755 "target/$target/release/opendumper" "$HOME/.local/bin/opendumper"
+staged=$(mktemp "$HOME/.local/bin/.opendumper.XXXXXX")
+trap 'rm -f "$staged"' EXIT
+install -m 755 "target/$target/release/opendumper" "$staged"
+"$staged" --version | grep -qx "opendumper $version"
+"$staged" --help >/dev/null
+mv "$staged" "$HOME/.local/bin/opendumper"
+trap - EXIT
 "$HOME/.local/bin/opendumper" --version
 ```
 
