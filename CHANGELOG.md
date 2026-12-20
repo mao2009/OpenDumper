@@ -3,11 +3,9 @@
 All notable changes to OpenDumper are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow SemVer.
 
-## [0.1.0] - 2026-12-21 (JST, 公開予定)
+## [0.1.0] - 2026-12-21
 
-First MVP release. Planned publication date: 2026-12-21 (JST). Publication is
-pending the Owner's individual approval; this entry does not mean the release
-is already public.
+First MVP release.
 
 ### Added
 

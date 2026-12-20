@@ -1,7 +1,5 @@
 # OpenDumper v0.1.0
 
-> 状態: v0.1.0 リリース候補。公開予定日: **2026-12-21 (JST)**。公開は Owner の個別承認後。
-
 OpenDumper v0.1.0 is the first MVP release: a Linux CLI that preserves optical
 discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
 
@@ -24,7 +22,7 @@ discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
 ## Requirements
 
 - Linux, x86_64.
-- glibc 2.39 or newer for the published binary (it references symbols up to
+- glibc 2.39 or newer for the prebuilt binary (it references symbols up to
   `GLIBC_2.39`). Older glibc cannot load the binary; other distributions are
   **not verified**.
 - cdrdao 1.2.x for `dump`.
@@ -32,14 +30,14 @@ discs through cdrdao and writes either TOC/BIN or validated CUE/BIN artifacts.
 
 ## Distribution
 
-The planned binary distribution is a portable archive on GitHub Releases:
+The binary distribution is a portable archive on GitHub Releases:
 
 ```text
 opendumper-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 SHA256SUMS
 ```
 
-`SHA256SUMS` is published with the archive. Not provided: deb/rpm packages,
+`SHA256SUMS` is distributed with the archive. Not provided: deb/rpm packages,
 architectures other than x86_64, cryptographic signatures and an SBOM.
 
 ## Install the binary

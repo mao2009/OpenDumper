@@ -1,6 +1,6 @@
 # OpenDumper
 
-**v0.1.0 MVP (release scheduled 2026-12-21 JST, pending Owner publication approval): Linux CLI for optical disc dumping via cdrdao.**
+**OpenDumper v0.1.0 MVP — Linux CLI for optical disc dumping via cdrdao.**
 
 Implemented: `dump` (`bin-toc`, `bin-cue`), `inspect`, `identify`, `doctor`,
 `drives`, JSON output. Not implemented yet: `verify`, `convert`, `resume`,
