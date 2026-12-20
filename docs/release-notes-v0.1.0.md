@@ -44,21 +44,35 @@ architectures other than x86_64, cryptographic signatures and an SBOM.
 
 ## Install the binary
 
-```sh
-version=0.1.0
+Bash. Every step stops on failure; the binary is replaced only after the
+checksum, extraction and staging all succeed.
+
+<!-- install-procedure-start -->
+```bash
+set -euo pipefail
+version=0.1.0                   # 検証する Release に合わせる
+archive="opendumper-$version-x86_64-unknown-linux-gnu.tar.gz"
+sums=SHA256SUMS
+gh release download "v$version" --pattern "$archive" --pattern "$sums"
+test -f "$archive"
+test -f "$sums"
+grep -Eq "^[0-9a-f]{64}  ${archive}\$" "$sums"
+sha256sum -c --strict "$sums"
+extract=$(mktemp -d)
+trap 'rm -rf "$extract"' EXIT
+tar -xzf "$archive" -C "$extract"
+src="$extract/opendumper-$version-x86_64-unknown-linux-gnu/bin/opendumper"
+test -x "$src"
 mkdir -p "$HOME/.local/bin"
-tmp=$(mktemp -d) && cd "$tmp"
-# Download the archive and SHA256SUMS from the GitHub Release first.
-sha256sum -c SHA256SUMS
-tar -xzf opendumper-$version-x86_64-unknown-linux-gnu.tar.gz
-install -m 755 opendumper-$version-x86_64-unknown-linux-gnu/bin/opendumper \
-    "$HOME/.local/bin/opendumper"
-case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
-opendumper --version
-opendumper --help >/dev/null
-cd - >/dev/null
-rm -rf "$tmp"
+staged="$HOME/.local/bin/.opendumper.new"
+install -m 755 "$src" "$staged"
+mv "$staged" "$HOME/.local/bin/opendumper"
+"$HOME/.local/bin/opendumper" --version
+"$HOME/.local/bin/opendumper" --help >/dev/null
+rm -rf "$extract"
+trap - EXIT
 ```
+<!-- install-procedure-end -->
 
 If `~/.local/bin` is not on `PATH`, add it in your shell profile. No root
 privileges are required for this per-user install.
@@ -67,9 +81,13 @@ privileges are required for this per-user install.
 
 Requires Rust 1.88 or newer:
 
-```sh
-cargo build --release --locked
-install -m 755 target/release/opendumper "$HOME/.local/bin/opendumper"
+```bash
+set -euo pipefail
+target=x86_64-unknown-linux-gnu
+cargo build --release --locked --target "$target"
+mkdir -p "$HOME/.local/bin"
+install -m 755 "target/$target/release/opendumper" "$HOME/.local/bin/opendumper"
+"$HOME/.local/bin/opendumper" --version
 ```
 
 ## Verification

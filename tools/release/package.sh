@@ -5,12 +5,12 @@
 #   APPROVED_SHA=<full main commit SHA> tools/release/package.sh
 #
 # Environment:
-#   APPROVED_SHA  Required. Full SHA approved by the Owner; must be origin/main
-#                 and the current HEAD.
+#   APPROVED_SHA  Required. Full 40-character lowercase SHA approved by the
+#                 Owner; must be origin/main and the current HEAD.
 #   TARGET        Optional. Defaults to x86_64-unknown-linux-gnu.
 #
 # The package is written to dist/v<version>-<short sha>/ and never replaces an
-# existing directory. Staging always happens in a fresh temporary directory.
+# existing directory. Build and staging always use fresh temporary directories.
 set -euo pipefail
 export LC_ALL=C
 
@@ -19,16 +19,24 @@ die() { printf 'package: %s\n' "$*" >&2; exit 1; }
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
-approved_sha=${APPROVED_SHA:-}
-[ -n "$approved_sha" ] || die "APPROVED_SHA must be the Owner-approved full commit SHA"
 target=${TARGET:-x86_64-unknown-linux-gnu}
 
-# --- 1. Pin the source -------------------------------------------------------
+# --- 1. Approved SHA: format, freshness and identity (CR-76, CR-78) ----------
+approved_sha=${APPROVED_SHA:-}
+[[ "$approved_sha" =~ ^[0-9a-f]{40}$ ]] ||
+    die "APPROVED_SHA must be a full 40-character lowercase commit SHA (got '$approved_sha')"
+
 [ -z "$(git status --porcelain)" ] || die "working tree is not clean"
-approved_sha=$(git rev-parse --verify "$approved_sha^{commit}") || die "approved SHA does not exist"
+# Refresh the remote ref first: a stale origin/main must not be compared.
+git fetch --no-tags origin main ||
+    die "cannot refresh origin/main; check network and credentials"
+approved_sha=$(git rev-parse --verify "$approved_sha^{commit}") ||
+    die "approved SHA does not exist"
 [ "$(git rev-parse HEAD)" = "$approved_sha" ] || die "HEAD != APPROVED_SHA"
-[ "$(git rev-parse origin/main)" = "$approved_sha" ] || die "origin/main != APPROVED_SHA"
-git merge-base --is-ancestor "$approved_sha" origin/main || die "APPROVED_SHA is not on main"
+[ "$(git rev-parse origin/main)" = "$approved_sha" ] ||
+    die "origin/main != APPROVED_SHA; do not change the approved target without the Owner"
+git merge-base --is-ancestor "$approved_sha" origin/main ||
+    die "APPROVED_SHA is not on main"
 
 # --- 2. Version consistency --------------------------------------------------
 read_version() {
@@ -41,19 +49,38 @@ version=$(read_version)
 grep -q "^## \[$version\]" CHANGELOG.md || die "CHANGELOG has no $version section"
 [ -f "docs/release-notes-v$version.md" ] || die "missing docs/release-notes-v$version.md"
 if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-    die "tag v$version already exists"
+    die "tag v$version already exists locally"
 fi
+# CR-81: 0 = tag exists, 2 = absent, anything else is an error, not "absent".
+tag_status=0
+tag_output=$(git ls-remote --exit-code --tags origin "refs/tags/v$version" 2>&1) ||
+    tag_status=$?
+case $tag_status in
+    0) die "tag v$version already exists on origin" ;;
+    2) : ;;
+    *)
+        printf '%s\n' "$tag_output" >&2
+        die "cannot query origin tags (exit $tag_status); refusing to guess"
+        ;;
+esac
 
 # --- 3. Target and toolchain -------------------------------------------------
 host=$(rustc -vV | sed -n 's/^host: //p')
 [ "$host" = "$target" ] || die "cross builds are not supported (host $host, target $target)"
 
-# --- 4. Build ----------------------------------------------------------------
-cargo build --workspace --release --locked --target "$target"
-binary="target/$target/release/opendumper"
+# --- 4. Build in a fresh, explicit target directory (CR-77) ------------------
+build_dir=$(mktemp -d "${TMPDIR:-/tmp}/opd-target.XXXXXX")
+staging=""
+cleanup() {
+    [ -z "$staging" ] || rm -rf "$staging"
+    rm -rf "$build_dir"
+}
+trap cleanup EXIT
+cargo build --workspace --release --locked --target "$target" --target-dir "$build_dir"
+binary="$build_dir/$target/release/opendumper"
 [ -x "$binary" ] || die "release binary was not produced"
 
-# --- 5. Architecture and version of the actual binary ------------------------
+# --- 5. Architecture, version and glibc ceiling of the actual binary --------
 case "$target" in
     x86_64-unknown-linux-gnu) expected_machine="Advanced Micro Devices X86-64" ;;
     *) die "no ELF machine expectation for $target" ;;
@@ -64,10 +91,19 @@ machine=$(readelf -h "$binary" | sed -n 's/^[[:space:]]*Machine: *//p')
 "$binary" --version | grep -qx "opendumper $version" || die "binary version != $version"
 "$binary" --help >/dev/null
 
+# CR-82: the v0.1.0 distribution target supports glibc 2.39 at most.
+glibc_token=$(objdump -T "$binary" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 || true)
+[ -n "$glibc_token" ] || die "cannot determine the required GLIBC symbol version"
+glibc=${glibc_token#GLIBC_}
+lowest=$(printf '%s\n2.39\n' "$glibc" | sort -V | head -1)
+[ "$lowest" = "$glibc" ] || die "binary requires GLIBC_$glibc but v0.1.0 supports at most 2.39"
+printf 'toolchain: %s / %s\n' "$(rustc --version)" "$(cargo --version)"
+printf 'glibc: max required GLIBC_%s (ceiling 2.39)\n' "$glibc"
+ldd "$binary" | sed 's/^/dependency: /'
+
 # --- 6. Fresh staging with an explicit allowlist ------------------------------
 name="opendumper-$version-$target"
 staging=$(mktemp -d "${TMPDIR:-/tmp}/opd-release.XXXXXX")
-trap 'rm -rf "$staging"' EXIT
 package="$staging/$name"
 mkdir -p "$package/bin" "$package/share/doc/opendumper"
 install -m 755 "$binary" "$package/bin/opendumper"
