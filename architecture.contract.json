@@ -87,6 +87,11 @@
         "from": "platform",
         "to": "interface",
         "reason": "Platform backend must not depend on CLI, MCP or GUI."
+      },
+      {
+        "from": "application",
+        "to": "domain",
+        "reason": "temporary gate verification; never merge"
       }
     ],
     "banned_apis": [
