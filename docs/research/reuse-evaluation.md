@@ -7,11 +7,11 @@
   - `SOURCE_VERIFIED`: ソースコードを確認
   - `BUILD_VERIFIED`: この環境でビルド成功
   - `SYNTHETIC_TEST_VERIFIED`: 合成データで動作確認
-  - `REAL_MEDIA_VERIFIED`: 実媒体で確認 (今回は未実施)
+  - `REAL_MEDIA_VERIFIED`: 実媒体で基本受入を確認 (2026-12-20、詳細は `poc-results.md`)
   - `NOT_VERIFIED`: 未確認
   - `UNSUPPORTED`: 要求を満たさないと確認
 
-実機・実媒体の検証は、このセッションでは `BLOCKED_OWNER_PERMISSION` である。
+実機・実媒体の検証は Owner の個別許可のもと 2026-12-20 に実施した (基本受入)。
 詳細な PoC 結果は `docs/research/poc-results.md`。
 
 ## 1. 確認したリポジトリと版
@@ -64,7 +64,7 @@
 
 評価: **初期の主バックエンド候補として妥当**。ただし cdrdao の正常終了を `VERIFIED` にしてはならない。
 C2、オフセット、サブチャンネル、再開、構造化出力、上書き防止は OpenDumper 側で補う必要がある。
-`read-cd` が PC Engine / PS1 の pregap・Mixed Mode をどこまで正確に扱うかは実媒体で未検証。
+`read-cd` の pregap 表現は、PC Engine CD-ROM² の実媒体で TOC/CUE の構造整合性を確認した範囲に限る。物理媒体上の pregap 内容・境界の完全性、サブチャンネルの正確性、読み取りオフセット補正は未検証であり、cdrdao の全媒体に対する完全な pregap 対応を保証しない。PS1 の CD-DA 混在も未検証。
 
 ### 3.2 Aaru
 

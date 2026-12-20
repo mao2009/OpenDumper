@@ -41,10 +41,11 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 | Job state and preservation quality models | implemented (provisional) |
 | CLI verify/convert/MCP operations (and the remaining dump formats) | `NOT_IMPLEMENTED` stubs |
 | External process safety layer | implemented (Linux) |
-| cdrdao dump path (`dump --format bin-toc`) | implemented; real media dump succeeded |
-| CUE descriptor output (`dump --format bin-cue`) | implemented; TOC/CUE semantic validation; real media TOC verified |
-| Platform identification (`inspect --input`) | implemented; PC Engine identified on the saved real media |
-| Backend integration | cdrdao integrated (MVP, synthetic-tested); Aaru/Redumper not started |
+| cdrdao dump path (`dump --format bin-toc`) | implemented; real media dumped on PC Engine CD-ROM² and PlayStation |
+| CUE descriptor output (`dump --format bin-cue`) | implemented; TOC/CUE semantic validation; real media on both platforms |
+| Platform identification (`inspect --input`) | implemented; PC Engine CD-ROM² and PlayStation identified on real media |
+| Real-media acceptance | PC Engine CD-ROM² and PlayStation booted in emulators (Owner-confirmed); see `docs/mvp.md` |
+| Backend integration | cdrdao integrated (MVP); Aaru/Redumper not started |
 | MCP server | not started |
 | GUI | not decided, not started |
 

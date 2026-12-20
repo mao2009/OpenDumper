@@ -14,7 +14,7 @@
 | 外部ツール | cdrdao (吸い出し)。CUE 出力には toc2cue (cdrdao パッケージ)。OpenDumper には同梱しない。 |
 | 光学ドライブ | MMC 準拠の CD 読み取り可能ドライブ。検証済みは `/dev/sr0` の hp HLDS DVDRW GUD1N (LD04)。 |
 | 権限 | root は原則不要。`/dev/sr0` を読めること (例: `cdrom` グループ)。 |
-| 対応媒体 | CD-ROM、CD-DA、Mixed Mode CD を実装。**実媒体で検証済みなのは Mixed Mode の 1 媒体のみ**。CD-ROM / CD-DA は合成テストのみ。PC Engine CD-ROM² 系と PS1 が対象。DVD/Blu-ray は未対応。 |
+| 対応媒体 | CD-ROM、CD-DA、Mixed Mode CD を実装。**実媒体で検証済み: PC Engine CD-ROM² の Mixed Mode 1 媒体 (CD-DA 含む) と PS1 の DATA のみ 1 媒体**。PS1 の CD-DA 混在媒体と単独 CD-DA 媒体は未検証。PC Engine CD-ROM² 系と PS1 が対象。DVD/Blu-ray は未対応。 |
 
 Windows / macOS は未対応。GUI は未定・未実装。
 
@@ -193,8 +193,8 @@ SHA-256 の出力は証跡として保存する。
 
 | 制約 | 状態 |
 | --- | --- |
-| PC Engine 実媒体検証 | 1 媒体で成功 (Mixed Mode、5 トラック) |
-| PS1 識別 | 実装・合成テスト済み。**実 PS1 媒体は未検証** |
+| PC Engine 実媒体検証 | 1 媒体で成功 (Mixed Mode、5 トラック)。DATA 完全性・CD-DA 可逆性・libcdio 比較を確認。Geargrafx で起動・操作・BGM/セリフ再生 (Owner 確認)。**BGM 音源が CD-DA であることの明示確認と定量比較は未実施** |
+| PS1 実媒体検証 | ブシドーブレード弐 (SLPS-01294、DATA のみ) で成功。DuckStation で起動・音声・操作 (Owner 確認)。**CD-DA 混在媒体は未検証** |
 | 音声読み取りオフセット | **未補正**。既知制約として許容 (Owner 裁定) |
 | C2 エラー検出 | 未対応 |
 | Redump DAT 照合 | 未対応 |
@@ -230,11 +230,11 @@ SHA-256 の出力は証跡として保存する。
 | クリーン環境でビルド可能 | 開発機では確認済み。クリーン環境は未検証 |
 | CLI が正常起動 | 確認済み |
 | `dump` / `inspect` が利用可能 | 確認済み |
-| 実媒体の基本吸い出し | 確認済み (PC Engine 系 1 媒体) |
-| 成果物の再現性 | 確認済み (2 回一致) |
+| 実媒体の基本吸い出し | 確認済み (PC Engine CD-ROM²、PlayStation) |
+| 成果物の再現性 | 複数回読みの一致 (PCE、2026-12-19) と PS1 の TOC/BIN・CUE/BIN 一致を確認。保存済み成果物比較・変換逆変換・libcdio 外部比較は別種として `docs/research/poc-results.md` に記録 |
 | PC Engine 識別 | 確認済み |
 | PS1 識別の自動テスト | 確認済み |
-| PS1 実媒体 | **未実施** (媒体提供待ち。MVP ブロッカーにしない) |
+| PS1 実媒体 | 基本受入 PASS (Owner が DuckStation で確認)。CD-DA 混在媒体は未検証 |
 | 既存成果物を破壊しない | 単体テスト済み |
 | エラー時に適切な終了コード | 実装・テスト済み |
 | Analyzer 全件成功 | main / 各 PR の CI で確認 |
