@@ -59,6 +59,7 @@ MSRV: Rust 1.88 (Owner 裁定 OD-002)。Edition 2024 (OD-003) で `cargo +1.88 c
 `sha2` 0.11.3 (MIT/Apache-2.0) は成果物ハッシュ用に `opendumper-platform-linux` で採用済み。
 `crc32fast` 1.5.6, `md-5` 0.11.0, `sha1` 0.11.0, `quick-xml` 0.42.0, `hex` 0.4.3, `zip` 9.10.0 は
 一般的なライセンスだが未採用。DAT 照合の実装時に必要性を評価する。ライセンスは使用版のメタデータで再確認する。
+`serde_json` は CLI に加え、識別結果の JSON 契約テスト用の dev-dependency として app でも使用する。
 
 ## 6. 外部ツール
 

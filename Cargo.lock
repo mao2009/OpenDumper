@@ -223,6 +223,7 @@ version = "0.0.0"
 dependencies = [
  "opendumper-core",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

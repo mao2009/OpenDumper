@@ -31,6 +31,7 @@ const DETECTOR_VERSION: &str = "1";
 #[serde(rename_all = "snake_case")]
 pub enum Platform {
     /// Sony `PlayStation` (PS1).
+    #[serde(rename = "playstation")]
     PlayStation,
     /// `PC Engine CD-ROM²` / `Super CD-ROM²` family.
     PcEngineCdRom2,
@@ -231,6 +232,7 @@ impl DataTrackMode {
 pub struct DataTrack {
     number: u8,
     start_byte: u64,
+    end_byte: Option<u64>,
     mode: DataTrackMode,
 }
 
@@ -241,8 +243,16 @@ impl DataTrack {
         Self {
             number,
             start_byte,
+            end_byte: None,
             mode,
         }
+    }
+
+    /// Set a known exclusive end offset.
+    #[must_use]
+    pub const fn with_end_byte(mut self, end_byte: Option<u64>) -> Self {
+        self.end_byte = end_byte;
+        self
     }
 
     /// Track number.
@@ -255,6 +265,12 @@ impl DataTrack {
     #[must_use]
     pub const fn start_byte(&self) -> u64 {
         self.start_byte
+    }
+
+    /// Exclusive end offset when the TOC proves it.
+    #[must_use]
+    pub const fn end_byte(&self) -> Option<u64> {
+        self.end_byte
     }
 
     /// Track mode.
@@ -363,28 +379,52 @@ pub fn identify(
     }
 
     let pce = probe_pce(image, track, &mut evidence);
-    let psx = probe_playstation(image, track, &mut evidence);
+    let psx = psx_probe(image, track, &mut evidence);
 
     match (pce, psx) {
-        (true, true) => result(
+        (true, PsxProbe::PlayStation | PsxProbe::PlayStation2 | PsxProbe::Conflict) => result(
             Platform::Unknown,
             media_type,
             IdentificationStatus::Ambiguous,
             evidence,
         ),
-        (true, false) => result(
+        (true, PsxProbe::NotPlayStation) => result(
             Platform::PcEngineCdRom2,
             media_type,
             IdentificationStatus::Identified,
             evidence,
         ),
-        (false, true) => result(
+        (false, PsxProbe::PlayStation) => result(
             Platform::PlayStation,
             media_type,
             IdentificationStatus::Identified,
             evidence,
         ),
-        (false, false) => result(
+        (false, PsxProbe::PlayStation2) => {
+            evidence.push(IdentificationEvidence::new(
+                "psx-system-cnf",
+                "SYSTEM.CNF contains BOOT2 (PS2), which is outside the supported targets",
+            ));
+            result(
+                Platform::Unknown,
+                media_type,
+                IdentificationStatus::Unsupported,
+                evidence,
+            )
+        }
+        (false, PsxProbe::Conflict) => {
+            evidence.push(IdentificationEvidence::new(
+                "psx-system-cnf",
+                "SYSTEM.CNF contains conflicting BOOT and BOOT2 entries",
+            ));
+            result(
+                Platform::Unknown,
+                media_type,
+                IdentificationStatus::Unknown,
+                evidence,
+            )
+        }
+        (false, PsxProbe::NotPlayStation) => result(
             Platform::Unknown,
             media_type,
             IdentificationStatus::Unknown,
@@ -448,25 +488,8 @@ fn probe_pce(
 enum PsxProbe {
     PlayStation,
     PlayStation2,
+    Conflict,
     NotPlayStation,
-}
-
-fn probe_playstation(
-    image: &mut dyn ImageSource,
-    track: &DataTrack,
-    evidence: &mut Vec<IdentificationEvidence>,
-) -> bool {
-    match psx_probe(image, track, evidence) {
-        PsxProbe::PlayStation => true,
-        PsxProbe::PlayStation2 => {
-            evidence.push(IdentificationEvidence::new(
-                "psx-system-cnf",
-                "SYSTEM.CNF contains BOOT2 (PS2), which is outside the supported targets",
-            ));
-            false
-        }
-        PsxProbe::NotPlayStation => false,
-    }
 }
 
 fn psx_probe(
@@ -525,21 +548,40 @@ fn psx_probe(
         return PsxProbe::NotPlayStation;
     };
     let text = String::from_utf8_lossy(&content);
-    let mut probe = PsxProbe::NotPlayStation;
-    for line in text.lines() {
-        let line = line.trim();
-        let upper = line.to_ascii_uppercase();
-        if upper.starts_with("BOOT2") && upper.contains("CDROM:") {
-            probe = PsxProbe::PlayStation2;
-        } else if upper.starts_with("BOOT") && upper.contains("CDROM:") {
+    parse_system_cnf(&text, evidence)
+}
+
+fn parse_system_cnf(text: &str, evidence: &mut Vec<IdentificationEvidence>) -> PsxProbe {
+    let mut boot = false;
+    let mut boot2 = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_uppercase();
+        let value = value.trim().to_ascii_lowercase();
+        match key.as_str() {
+            "BOOT" if value.starts_with("cdrom:") => boot = true,
+            "BOOT2" if value.starts_with("cdrom0:") => boot2 = true,
+            _ => {}
+        }
+    }
+    match (boot, boot2) {
+        (true, false) => {
             evidence.push(IdentificationEvidence::new(
                 "psx-system-cnf",
                 "SYSTEM.CNF BOOT line references cdrom:",
             ));
-            return PsxProbe::PlayStation;
+            PsxProbe::PlayStation
         }
+        (false, true) => PsxProbe::PlayStation2,
+        (true, true) => PsxProbe::Conflict,
+        (false, false) => PsxProbe::NotPlayStation,
     }
-    probe
 }
 
 struct DirectoryEntry {
@@ -579,10 +621,13 @@ fn read_directory(
                 return Err(invalid("invalid directory name length"));
             }
             if name_len > 1 {
-                let name = record[33..33 + name_len].to_vec();
-                let lba = le_u32(&record[2..6]).ok_or_else(|| invalid("invalid extent"))?;
-                let size = le_u32(&record[10..14]).ok_or_else(|| invalid("invalid size"))?;
-                entries.push(DirectoryEntry { name, lba, size });
+                let flags = record[25];
+                if flags & 0x02 == 0 && flags & 0x80 == 0 {
+                    let name = record[33..33 + name_len].to_vec();
+                    let lba = le_u32(&record[2..6]).ok_or_else(|| invalid("invalid extent"))?;
+                    let size = le_u32(&record[10..14]).ok_or_else(|| invalid("invalid size"))?;
+                    entries.push(DirectoryEntry { name, lba, size });
+                }
             }
             offset += record_len;
         }
@@ -629,6 +674,10 @@ fn read_user_sector(
         .user_data_offset()
         .ok_or_else(|| invalid("unknown user-data offset"))?;
     let lba = u64::try_from(lba).map_err(|_| invalid("invalid LBA"))?;
+    let track_end = track.end_byte().unwrap_or_else(|| image.len());
+    if track_end <= track.start_byte() {
+        return Err(invalid("track has no readable range"));
+    }
     let offset = track
         .start_byte()
         .checked_add(
@@ -637,6 +686,15 @@ fn read_user_sector(
         )
         .and_then(|value| value.checked_add(u64::try_from(user_offset).ok()?))
         .ok_or_else(|| invalid("sector offset overflows"))?;
+    let read_end = offset
+        .checked_add(sector_size)
+        .ok_or_else(|| invalid("sector end overflows"))?;
+    if read_end > track_end {
+        return Err(invalid("read crosses a track boundary"));
+    }
+    if read_end > image.len() {
+        return Err(invalid("read past the end of the image"));
+    }
     let mut sector = vec![0_u8; USER_DATA];
     image.read_at(offset, &mut sector)?;
     let mut data = [0_u8; USER_DATA];
@@ -693,12 +751,48 @@ mod tests {
         DataTrack::new(1, TRACK_START, mode)
     }
 
-    fn write_user_sector(image: &mut MemoryImage, mode: DataTrackMode, lba: u64, data: &[u8]) {
+    fn write_user_sector_at(
+        image: &mut MemoryImage,
+        mode: DataTrackMode,
+        track_start: u64,
+        lba: u64,
+        data: &[u8],
+    ) {
         let sector_size = mode.sector_size().unwrap();
         let user_offset = mode.user_data_offset().unwrap();
         let offset =
-            usize::try_from(lba * sector_size + u64::try_from(user_offset).unwrap()).unwrap();
+            usize::try_from(track_start + lba * sector_size + u64::try_from(user_offset).unwrap())
+                .unwrap();
         image.write_at(offset, data);
+    }
+
+    fn write_user_sector(image: &mut MemoryImage, mode: DataTrackMode, lba: u64, data: &[u8]) {
+        write_user_sector_at(image, mode, 0, lba, data);
+    }
+
+    fn write_ps1_at(image: &mut MemoryImage, track_start: u64) {
+        let mode = DataTrackMode::Mode2Raw;
+        let mut pvd = [0_u8; USER_DATA];
+        pvd[0] = 1;
+        pvd[1..6].copy_from_slice(b"CD001");
+        pvd[6] = 1;
+        pvd[156] = 34;
+        pvd[158..162].copy_from_slice(&20_u32.to_le_bytes());
+        pvd[166..170].copy_from_slice(&2048_u32.to_le_bytes());
+        write_user_sector_at(image, mode, track_start, 16, &pvd);
+
+        let mut root = [0_u8; USER_DATA];
+        let name = b"SYSTEM.CNF;1";
+        let record_len = 33 + name.len() + 1;
+        root[0] = u8::try_from(record_len).unwrap();
+        root[2..6].copy_from_slice(&21_u32.to_le_bytes());
+        root[10..14].copy_from_slice(&64_u32.to_le_bytes());
+        root[32] = u8::try_from(name.len()).unwrap();
+        root[33..33 + name.len()].copy_from_slice(name);
+        write_user_sector_at(image, mode, track_start, 20, &root);
+
+        let cnf = b"BOOT = cdrom:\\SLUS_000.00;1\n";
+        write_user_sector_at(image, mode, track_start, 21, cnf);
     }
 
     fn ps1_image(truncate: bool) -> MemoryImage {
@@ -874,5 +968,116 @@ mod tests {
         let json = format!("{result:?}");
         assert!(!json.contains("VERIFIED"));
         assert!(!json.contains("READ_COMPLETE"));
+    }
+
+    #[test]
+    fn identifies_playstation_after_an_audio_track() {
+        let audio = 10_u64;
+        let mut image = MemoryImage::new(usize::try_from((audio + 32) * 2352).unwrap());
+        let track = DataTrack::new(2, audio * 2352, DataTrackMode::Mode2Raw)
+            .with_end_byte(Some((audio + 32) * 2352));
+        write_ps1_at(&mut image, audio * 2352);
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.platform(), Platform::PlayStation);
+        assert_eq!(result.status(), IdentificationStatus::Identified);
+    }
+
+    #[test]
+    fn identifies_pc_engine_after_an_audio_track() {
+        let audio = 10_u64;
+        let mut image = MemoryImage::new(usize::try_from((audio + 4) * 2352).unwrap());
+        let track = DataTrack::new(2, audio * 2352, DataTrackMode::Mode1Raw)
+            .with_end_byte(Some((audio + 4) * 2352));
+        let mut sector = [0_u8; USER_DATA];
+        sector[0x20..0x20 + 23].copy_from_slice(b"PC Engine CD-ROM SYSTEM");
+        write_user_sector_at(
+            &mut image,
+            DataTrackMode::Mode1Raw,
+            audio * 2352,
+            1,
+            &sector,
+        );
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.platform(), Platform::PcEngineCdRom2);
+        assert_eq!(result.status(), IdentificationStatus::Identified);
+    }
+
+    #[test]
+    fn does_not_read_past_the_track_end() {
+        let mut image = MemoryImage::new(20 * 2352);
+        let track = DataTrack::new(1, 0, DataTrackMode::Mode1Raw).with_end_byte(Some(10 * 2352));
+        let mut sector = [0_u8; USER_DATA];
+        sector[0x20..0x20 + 23].copy_from_slice(b"PC Engine CD-ROM SYSTEM");
+        write_user_sector(&mut image, DataTrackMode::Mode1Raw, 10, &sector);
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.status(), IdentificationStatus::Unknown);
+    }
+
+    #[test]
+    fn root_extent_past_track_end_is_unknown() {
+        let mut image = ps1_image(false);
+        let track = DataTrack::new(1, 0, DataTrackMode::Mode2Raw).with_end_byte(Some(18 * 2352));
+        let result = identify(&mut image, Some(&track), MediaType::MixedMode);
+        assert_eq!(result.status(), IdentificationStatus::Unknown);
+    }
+
+    #[test]
+    fn system_cnf_parsing_is_strict() {
+        let mut evidence = Vec::new();
+        assert_eq!(
+            parse_system_cnf("BOOT = cdrom:\\SLUS_000.00;1\n", &mut evidence),
+            PsxProbe::PlayStation
+        );
+        assert_eq!(
+            parse_system_cnf("BOOT2 = cdrom0:\\SLUS_000.00;1\n", &mut evidence),
+            PsxProbe::PlayStation2
+        );
+        assert_eq!(
+            parse_system_cnf("  bOoT   =   CDROM:\\X\n", &mut evidence),
+            PsxProbe::PlayStation
+        );
+        assert_eq!(
+            parse_system_cnf("BOOT = cdrom0:\\X\n", &mut evidence),
+            PsxProbe::NotPlayStation
+        );
+        assert_eq!(
+            parse_system_cnf("BOOT2 = cdrom:\\X\n", &mut evidence),
+            PsxProbe::NotPlayStation
+        );
+        assert_eq!(
+            parse_system_cnf(
+                "BOOT_INVALID = cdrom:\\X\nBOOTXYZ = cdrom:\\Y\n",
+                &mut evidence
+            ),
+            PsxProbe::NotPlayStation
+        );
+        assert_eq!(
+            parse_system_cnf("# BOOT = cdrom:\\X\n", &mut evidence),
+            PsxProbe::NotPlayStation
+        );
+        assert_eq!(
+            parse_system_cnf("BOOT = cdrom:\\X\nBOOT2 = cdrom0:\\Y\n", &mut evidence),
+            PsxProbe::Conflict
+        );
+    }
+
+    #[test]
+    fn machine_tokens_are_stable() {
+        assert_eq!(
+            serde_json::to_string(&Platform::PlayStation).unwrap(),
+            "\"playstation\""
+        );
+        assert_eq!(
+            serde_json::to_string(&Platform::PcEngineCdRom2).unwrap(),
+            "\"pc_engine_cd_rom2\""
+        );
+        assert_eq!(
+            serde_json::to_string(&MediaType::MixedMode).unwrap(),
+            "\"mixed_mode\""
+        );
+        assert_eq!(
+            serde_json::to_string(&IdentificationStatus::Unknown).unwrap(),
+            "\"unknown\""
+        );
     }
 }
