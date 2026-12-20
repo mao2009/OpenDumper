@@ -82,3 +82,31 @@ fn absurd_timeout_is_a_structured_usage_error() {
     let document = parse_single_json(&output);
     assert_eq!(document["error"]["code"], "INVALID_ARGUMENT");
 }
+
+#[test]
+fn inspect_identifies_a_synthetic_pc_engine_image() {
+    let dir = std::env::temp_dir().join(format!("opd-cli-inspect-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let mut bin = vec![0_u8; 4 * 2352];
+    let offset = 2352 + 16 + 0x20;
+    bin[offset..offset + 23].copy_from_slice(b"PC Engine CD-ROM SYSTEM");
+    std::fs::write(dir.join("disc.bin"), &bin).expect("bin");
+    std::fs::write(
+        dir.join("disc.toc"),
+        "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0\n",
+    )
+    .expect("toc");
+
+    let output = run(&[
+        "--json",
+        "inspect",
+        "--input",
+        dir.join("disc.toc").to_str().expect("utf-8 path"),
+    ]);
+    assert_eq!(output.status.code(), Some(0));
+    let document = parse_single_json(&output);
+    assert_eq!(document["data"]["platform"], "pc_engine_cd_rom2");
+    assert_eq!(document["data"]["status"], "identified");
+    let _ = std::fs::remove_dir_all(&dir);
+}

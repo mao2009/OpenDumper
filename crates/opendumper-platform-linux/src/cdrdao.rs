@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use opendumper_app::{
-    CancelToken, CommandSpec, DiscDumper, DumpProgress, DumpRequest, DumpResult, ExecutablePolicy,
-    OutputPolicy, ProcessLimits, ProcessOutput, ProcessRunner, ResolvedExecutable, plan_output,
-    run_checked,
+    CancelToken, CommandSpec, DataTrack, DataTrackMode, DiscDumper, DumpProgress, DumpRequest,
+    DumpResult, ExecutablePolicy, FileImage, MediaType, OutputPolicy, ProcessLimits, ProcessOutput,
+    ProcessRunner, ResolvedExecutable, identify, plan_output, run_checked,
 };
 use opendumper_core::{ErrorCode, OpenDumperError, QualityState};
 use sha2::{Digest, Sha256};
@@ -217,6 +217,13 @@ impl DiscDumper for CdrdaoDumper {
                     track_count,
                     data_bytes,
                 });
+                let analysis = analyze_toc(&toc_path)?;
+                let mut image = FileImage::open(&validated_data)?;
+                let identification = identify(
+                    &mut image,
+                    analysis.data_track.as_ref(),
+                    analysis.media_type,
+                );
                 if let Err(error) = work.commit_directory(work.path(), &plan) {
                     work.keep();
                     return Err(error);
@@ -241,6 +248,7 @@ impl DiscDumper for CdrdaoDumper {
                     data_sha256,
                     quality: QualityState::ReadComplete,
                     limitations,
+                    identification,
                 })
             }
             Err(failure) => {
@@ -260,6 +268,111 @@ impl DiscDumper for CdrdaoDumper {
             }
         }
     }
+}
+
+/// Structure extracted from a cdrdao TOC, for identification.
+#[derive(Debug, Clone)]
+pub struct TocAnalysis {
+    /// First data track, if one with a data reference exists.
+    pub data_track: Option<DataTrack>,
+    /// Canonical data file referenced by the TOC.
+    pub data_file: Option<PathBuf>,
+    /// Media type derived from track kinds.
+    pub media_type: MediaType,
+}
+
+/// Read a TOC and extract the first data track and media type.
+///
+/// This is read-only and parses the same TOC text as the artifact validator.
+///
+/// # Errors
+///
+/// Returns an error when the TOC cannot be read or a data reference is unsafe.
+pub fn analyze_toc(toc_path: &Path) -> Result<TocAnalysis, OpenDumperError> {
+    let text = fs::read_to_string(toc_path).map_err(|error| {
+        OpenDumperError::new(
+            ErrorCode::Io,
+            format!("cannot read the cdrdao TOC {}: {error}", toc_path.display()),
+        )
+    })?;
+    let base = fs::canonicalize(toc_path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let mut current_number = 0_u8;
+    let mut current_mode: Option<TrackMode> = None;
+    let mut current_data_mode = DataTrackMode::Unknown;
+    let mut audio_tracks = 0_usize;
+    let mut data_tracks = 0_usize;
+    let mut data_track = None;
+    let mut data_file = None;
+
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        if let Some(mode) = line.strip_prefix("TRACK ") {
+            current_number = current_number.saturating_add(1);
+            if mode.starts_with("AUDIO") {
+                audio_tracks += 1;
+                current_mode = Some(TrackMode::Audio);
+            } else {
+                data_tracks += 1;
+                current_mode = Some(TrackMode::Data);
+                current_data_mode = if mode.contains("MODE1_RAW") {
+                    DataTrackMode::Mode1Raw
+                } else if mode.contains("MODE2_RAW") {
+                    DataTrackMode::Mode2Raw
+                } else if mode.contains("MODE1") {
+                    DataTrackMode::Mode1
+                } else if mode.contains("MODE2") {
+                    DataTrackMode::Mode2
+                } else {
+                    DataTrackMode::Unknown
+                };
+            }
+            continue;
+        }
+        if current_mode != Some(TrackMode::Data) || data_track.is_some() {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("DATAFILE ") else {
+            continue;
+        };
+        let (name, rest) = quoted_name(rest)?;
+        let name = Path::new(name);
+        if name.is_absolute()
+            || name
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(invalid("TOC data reference is not a safe relative path"));
+        }
+        let path = fs::canonicalize(base.join(name))?;
+        if !path.starts_with(&base) {
+            return Err(invalid("TOC data reference escapes the work directory"));
+        }
+        let offset = rest
+            .split_whitespace()
+            .find_map(|token| token.strip_prefix('#'))
+            .map_or(Ok(0_u64), |value| {
+                value
+                    .parse::<u64>()
+                    .map_err(|_| invalid("invalid byte offset in TOC"))
+            })?;
+        data_track = Some(DataTrack::new(current_number, offset, current_data_mode));
+        data_file = Some(path);
+    }
+
+    let media_type = match (audio_tracks > 0, data_tracks > 0) {
+        (true, true) => MediaType::MixedMode,
+        (false, true) => MediaType::CdRom,
+        (true, false) => MediaType::CdDa,
+        (false, false) => MediaType::Unknown,
+    };
+    Ok(TocAnalysis {
+        data_track,
+        data_file,
+        media_type,
+    })
 }
 
 fn validate_artifact(

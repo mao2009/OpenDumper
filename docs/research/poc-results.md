@@ -31,7 +31,7 @@ Owner 承認 (Issue #4) のもと、`/dev/sr0` (hp HLDS DVDRW GUD1N, LD04) と c
 OpenDumper CLI の `dump --format bin-toc` を実行した。
 
 - 媒体: Mixed Mode CD (5 tracks: AUDIO, MODE1_RAW, AUDIO, AUDIO, MODE1_RAW)。
-  タイトル・プラットフォームは **UNKNOWN**。PC Engine / PS1 のどちらと断定しない。
+  タイトルは未取得。プラットフォームは後述の識別処理で **PC Engine CD-ROM²** と判定 (UNKNOWN から更新)。
 - 出力: `$HOME/dumps/opendumper-validation/run3-*` と `run4-*`。
 - BIN: 505,807,008 bytes (215,054 sectors x 2352、整列済み)。
 - SHA-256: `8c444f38a7c2686f755803bddb78be340f81605754fae1ececf29d79985d25a2`
@@ -40,7 +40,10 @@ OpenDumper CLI の `dump --format bin-toc` を実行した。
   最終データ参照の終端は BIN サイズと一致。
 - 品質: `READ_COMPLETE`。`REAL_MEDIA_VERIFIED` は「実媒体で基本機能が動作した」の意味に限定し、
   データの真正性の保証 (`VERIFIED`) には使わない。
-- 未実施: C2、音声オフセット補正、Redump 照合、Aaru/Redumper 比較、プラットフォーム識別。
+- プラットフォーム識別 (2026-12-20, 読み取り専用): `opendumper inspect --input` が
+  `PC_ENGINE_CD_ROM2` と判定。根拠は LBA 1 のユーザーデータ offset 0x20 の
+  `PC Engine CD-ROM SYSTEM` 署名。識別前後で BIN/TOC のハッシュは不変。
+- 未実施: C2、音声オフセット補正、Redump 照合、Aaru/Redumper 比較。
 
 実媒体検証で発見した cdrdao 互換性の不具合は Issue #21 で修正した。
 許可なくドライブから媒体を読まない。

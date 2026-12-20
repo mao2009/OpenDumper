@@ -159,6 +159,22 @@ CLI/MCP -> Application API (DumpUseCase)
 SCSI replay は具体的な必要性が確認されるまで実装しない (`docs/testing.md`)。
 過剰な型分割を避け、現在の対象 CD 媒体と Phase 1 の利用先に必要な範囲に限定する。
 
+### 4.3c プラットフォーム識別 (Issue #26)
+
+`opendumper-app::identify` は、データトラックの開始位置とモードから必要なセクタのみを読み、
+プラットフォームを識別する。cdrdao 固有ではない。
+
+- 結果: `platform`, `media_type`, `status` (IDENTIFIED/UNKNOWN/AMBIGUOUS/UNSUPPORTED),
+  `evidence`, `detector_version`。フィールドは private で Serialize のみ。
+- 媒体種別とプラットフォームは別の型。
+- 識別できなくても吸い出しは成功のまま。識別は `QualityState` を変更しない。
+- 署名の根拠:
+  - PC Engine: LBA 1 ユーザーデータ offset 0x20 の `PC Engine CD-ROM SYSTEM`
+  - PS1: ISO 9660 root の `SYSTEM.CNF;1` と `BOOT ... cdrom:`
+- ISO 9660 は PVD・root directory・SYSTEM.CNF の最小読み取りのみ。汎用パーサーではない。
+  `opticaldiscs` の導入は CHD 依存等を伴うため、この限定用途では行っていない (OD-010 の範囲で再評価)。
+- 読み取りは `ImageSource` 経由で行い、BIN 全体をメモリに載せない。
+
 ### 4.4 外部プロセス管理
 
 外部バックエンドを呼ぶ場合は以下を必須とする。
