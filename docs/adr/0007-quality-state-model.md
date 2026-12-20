@@ -13,8 +13,7 @@ one track of a reference. A boolean success would hide that.
 Represent quality as a state plus evidence and limitations:
 
 - `UNKNOWN`: no quality evidence, or the result is not usable.
-- `READ_COMPLETE`: all sectors returned without reported error, no further
-  evidence.
+- `READ_COMPLETE`: バックエンドが正常終了し、OpenDumper の成果物基本検証 (TOC のトラック/参照、BIN の存在・サイズ・2352 整列・最小サイズ) を通過した状態。全セクタの正確性、C2 エラーの不存在、サブチャンネルの内容、外部参照との一致は保証しない。
 - `CONSISTENT`: independent reads agreed; no external reference.
 - `VERIFIED`: the whole media matched an external trusted reference.
 - `DEGRADED`: information was missing or a documented fallback was needed.

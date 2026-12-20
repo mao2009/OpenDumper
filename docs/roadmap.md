@@ -8,10 +8,11 @@
 ## 1. 現在地
 
 - Phase 0: 完了 (PR #2 統合済み)。
-- Phase 1 基盤: #5 (Application API), #6 (能力モデル), #7 (Mock backend) 統合済み。
-- #8 外部プロセス管理: 統合済み (PR #18)。
-- #19 cdrdao 統合: 実装中 (Draft PR、合成テストのみ。実媒体未検証)。
-- 実媒体の基本吸い出しは到達済み (Mixed Mode 1 媒体、PC Engine 識別)。PS1 実媒体・C2・オフセット・Redump は後続。
+- Phase 1 基盤: #5 (Application API), #6 (能力モデル), #7 (Mock backend), #8 (外部プロセス), #19 (cdrdao) 統合済み。
+- #26 プラットフォーム識別: 統合済み。PC Engine 実媒体識別済み、PS1 は合成テストのみ。
+- #3 Analyzer 必須化: 完了。branch protection 適用済み。
+- 実媒体の基本吸い出しは到達済み (Mixed Mode 1 媒体、PC Engine 識別)。
+- PS1 識別は実装・合成テスト済み、**実媒体未検証**。C2・オフセット・Redump は未実装または Owner 裁定による延期。
 
 ## 2. 優先順位
 

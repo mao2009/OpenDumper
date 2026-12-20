@@ -15,8 +15,11 @@ use serde::{Deserialize, Serialize};
 pub enum QualityState {
     /// No quality evidence was collected, or the result is not usable.
     Unknown,
-    /// Every sector was returned without a reported error, with no further
-    /// quality evidence.
+    /// The backend completed and the basic artifact checks passed.
+    ///
+    /// This does **not** guarantee that every sector is correct, that no C2
+    /// errors exist, that subchannel content is valid, or that the data matches
+    /// an external reference.
     ReadComplete,
     /// Independent reads agreed with each other, but no trusted external
     /// reference was checked.

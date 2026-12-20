@@ -30,6 +30,20 @@ mkdir -p "$HOME/.local/bin"
 install -m 0755 target/release/opendumper "$HOME/.local/bin/opendumper"
 ```
 
+`$HOME/.local/bin` が PATH に含まれていることを確認する。
+
+```sh
+echo "$PATH" | tr ':' '\n' | grep -F "$HOME/.local/bin"
+command -v opendumper
+opendumper --version
+```
+
+含まれていない場合は、利用者自身のシェル設定で PATH を追加する (OpenDumper は設定ファイルを変更しない)。
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
 cdrdao は OS のパッケージマネージャーで別途導入する (例: Debian/Ubuntu 系 `apt install cdrdao`)。OpenDumper は GPL 外部ツールを同梱しない。
 
 ### ドライブの権限
@@ -141,8 +155,15 @@ evidence:  pce-ipl: PC Engine CD-ROM SYSTEM signature at user-data offset 0x20 o
 sha256sum "$HOME/dumps/game-01/disc.bin"
 opendumper dump --drive /dev/sr0 --format bin-toc --output "$HOME/dumps/game-02" --allow-root "$HOME/dumps"
 sha256sum "$HOME/dumps/game-02/disc.bin"
+
+cmp "$HOME/dumps/game-01/disc.bin" "$HOME/dumps/game-02/disc.bin"
 cmp "$HOME/dumps/game-01/disc.toc" "$HOME/dumps/game-02/disc.toc"
 ```
+
+`cmp` は一致時に 0、不一致時に非 0 を返す。両コマンドが 0 であることを確認する。
+SHA-256 の出力は証跡として保存する。
+
+同一ドライブ・同一媒体での一致は再現性の根拠であり、データの真正性や Redump 準拠の証明ではない。
 
 同じ媒体・同じドライブで BIN の SHA-256、サイズ、TOC が一致することを確認する。音声オフセットは未補正のため、ドライブや条件が変われば差異が出得る。差異を無条件に実装不具合と断定しない。
 
@@ -151,7 +172,7 @@ cmp "$HOME/dumps/game-01/disc.toc" "$HOME/dumps/game-02/disc.toc"
 | 状態 | 意味 |
 | --- | --- |
 | `UNKNOWN` | 品質根拠なし、または識別不能 |
-| `READ_COMPLETE` | 全セクタがエラー報告なしで返り、基本検証が成功 |
+| `READ_COMPLETE` | バックエンドが正常終了し、OpenDumper の成果物基本検証 (TOC のトラック/参照、BIN の存在・サイズ・2352 整列・最小サイズ) を通過した状態。全セクタの正確性、C2 エラーの不存在、サブチャンネルの内容、外部参照との一致は保証しない。 |
 | `CONSISTENT` | 複数回の読み取りが一致。真正性の証明ではない |
 | `VERIFIED` | 媒体全体が外部の信頼できる参照と一致 |
 | `DEGRADED` | 情報欠落または文書化されたフォールバック |
