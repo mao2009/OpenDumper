@@ -102,7 +102,7 @@ pub struct DumpArgs {
     /// Drive device path.
     #[arg(long, default_value = "/dev/sr0")]
     pub drive: PathBuf,
-    /// Image format to write. Only bin-toc is implemented.
+    /// Image format to write (bin-toc, bin-cue; chd is not implemented).
     #[arg(long, value_enum, default_value_t = ImageFormat::BinToc)]
     pub format: ImageFormat,
     /// Output directory (must not exist).

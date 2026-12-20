@@ -1,6 +1,6 @@
 # OpenDumper
 
-**Phase 0: design and development foundation. There is no dumping engine yet.**
+**Phase 0: design and development foundation. There is no in-house dumping engine yet; `dump` is backed by cdrdao.**
 
 OpenDumper is an open-source, AI-ready optical disc preservation tool focused on
 retro-game media: dumping, verification, format conversion and archival.
@@ -35,7 +35,7 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 | Rust workspace and Application API skeleton | implemented |
 | CLI `doctor` / `drives` | implemented |
 | Job state and preservation quality models | implemented (provisional) |
-| CLI dump/verify/convert/MCP operations | `NOT_IMPLEMENTED` stubs |
+| CLI verify/convert/MCP operations (and the remaining dump formats) | `NOT_IMPLEMENTED` stubs |
 | External process safety layer | implemented (Linux) |
 | cdrdao dump path (`dump --format bin-toc`) | implemented; real media dump succeeded |
 | CUE descriptor output (`dump --format bin-cue`) | implemented; TOC/CUE semantic validation; real media TOC verified |
@@ -56,7 +56,7 @@ cargo run -- drives
 ```
 
 The CLI supports `--json` for machine-readable output. Image-format selection
-(`dump --format bin-cue|chd`) is separate from output encoding.
+(`dump --format bin-toc|bin-cue`; `chd` is not implemented) is separate from output encoding.
 
 ## Documentation
 

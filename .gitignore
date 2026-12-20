@@ -26,3 +26,6 @@ rustc-ice-*.txt
 # Python bytecode from research PoC scripts
 __pycache__/
 *.pyc
+
+# Local release artifacts
+/dist/

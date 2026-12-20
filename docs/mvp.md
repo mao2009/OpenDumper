@@ -95,16 +95,18 @@ opendumper dump \
 | オプション | 意味 |
 | --- | --- |
 | `--drive PATH` | ドライブ (既定 `/dev/sr0`) |
-| `--format bin-toc` | cdrdao の TOC + BIN。現在の唯一の実装 |
+| `--format bin-toc` | cdrdao の TOC + BIN（既定） |
 | `--output DIR` | 新規出力ディレクトリ。既存パスは拒否 |
 | `--allow-root PATH` | 出力を許可する信頼済みルート。省略時はカレントディレクトリ |
-| `--subchannel` | R-W サブチャンネル読み取りを要求 |
+| `--subchannel` | R-W サブチャンネル読み取りを要求（`bin-cue` とは併用不可） |
 | `--read-speed N` | 読み取り速度 |
 | `--timeout-seconds N` | 1〜86400 (既定 1800) |
 | `--cdrdao PATH` | cdrdao の明示パス。信頼できる運用者入力のみ |
+| `--toc2cue PATH` | CUE 出力時の toc2cue。省略時は PATH から検出 |
 
 `bin-cue` は `toc2cue` を用いて実装済み（TOC との意味的同等性を検証）。
-音声トラックを含む媒体は音声バイトオーダーの互換性が未確定のため拒否し、`bin-toc` を案内する。
+CD-DA 音声トラックは 16bit PCM サンプル単位で little-endian へ変換し、データトラックはバイト単位で維持する。
+`--subchannel` との併用は拒否する（サブチャンネルは CUE/BIN で表現できない）。
 `chd` は `NOT_IMPLEMENTED`。
 
 ### 3.3 保存済みイメージの解析
@@ -198,7 +200,7 @@ SHA-256 の出力は証跡として保存する。
 | Redump DAT 照合 | 未対応 |
 | Aaru / Redumper 比較 | 未実施 |
 | ドライブ互換性 | 1 ドライブのみ実測。ドライブ依存の制約あり |
-| サブチャンネル | 要求はできるが内容は未検証 |
+| サブチャンネル | 要求はできる (`bin-toc` のみ)。`bin-cue` とは併用不可。内容は未検証 |
 | 対応媒体 | CD 系のみ。DVD/Blu-ray、PS2、GD-ROM、他機種は未対応 |
 | 外部ツール | cdrdao が必要。バージョン・出力形式に依存 |
 | SCSI replay | 未実装 (Owner 承認済みの延期) |

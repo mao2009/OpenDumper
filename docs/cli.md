@@ -40,7 +40,7 @@
 | `--json` | 機械可読 JSON を stdout に出す。 |
 | `--help`, `--version` | 標準のヘルプ・バージョン。 |
 
-`--format` は画像形式 (`bin-cue`, `chd`) の選択に使う。出力エンコードは `--json` で選ぶ。
+`--format` は画像形式 (`bin-toc`, `bin-cue`, `chd`) の選択に使う (`chd` は未実装)。出力エンコードは `--json` で選ぶ。
 この区別は MCP のスキーマでも維持する。
 
 `--json` 指定時の引数解析エラー (例: `--format bogus`) は `INVALID_ARGUMENT` の
@@ -162,8 +162,9 @@ opendumper mcp serve
 - `bin-toc` は cdrdao の TOC + BIN。
 - `bin-cue` は `toc2cue` で CUE を生成し、最終成果物を `disc.cue` + `disc.bin` とする (TOC は最終成果物に含めない)。CUE は TOC とトラック数・モード・開始位置・pregap を比較して検証する。
 - `bin-cue` は `toc2cue` (cdrdao パッケージ) を必要とする。`bin-toc` は不要。
-- toc2cue は音声トラックのバイトオーダーに関する警告を出す。BIN は変更しない。
+- toc2cue は音声トラックのバイトオーダーに関する警告を出す。toc2cue 自身は BIN を変更しないが、OpenDumper は後段で CD-DA 音声を little-endian に変換する。
 - CD-DA 音声トラックは 16bit PCM サンプル単位で little-endian へ変換する。データトラックはバイト単位で維持し、変換前後でデータ領域の完全一致・音声の逆変換一致を検証する。
+- `--subchannel` と `bin-cue` は併用できない（早期に拒否する）。
 - toc2cue の警告は DumpResult の limitations に含める。
 - cdrdao の終了コード 0 だけでは成功にしない。TOC のトラックと DATAFILE 参照を検証し、
   上書きなしで確定する。
