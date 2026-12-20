@@ -141,9 +141,15 @@ evidence:  pce-ipl: PC Engine CD-ROM SYSTEM signature at user-data offset 0x20 o
 ## 4. 出力ファイル
 
 ```text
+bin-toc:
 <output>/
-  disc.bin   # cdrdao が読み取った raw データ
-  disc.toc   # トラック構成と disc.bin への参照
+  disc.toc
+  disc.bin
+
+bin-cue:
+<output>/
+  disc.cue
+  disc.bin   # 音声トラックは little-endian PCM に変換済み
 ```
 
 - 出力ディレクトリは新規のみ。既存成果物を上書きしない。

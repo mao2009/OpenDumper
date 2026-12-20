@@ -6,7 +6,7 @@ use opendumper_app::{
 };
 use opendumper_core::{ErrorCode, OpenDumperError};
 use opendumper_platform_linux::LinuxDriveEnumerator;
-use opendumper_platform_linux::cdrdao::{CdrdaoDumper, analyze_toc, detect_toc2cue};
+use opendumper_platform_linux::cdrdao::{CdrdaoDumper, analyze_cue, analyze_toc, detect_toc2cue};
 
 use crate::cli::{Cli, Command, DumpArgs, ImageFormat, InspectArgs};
 use crate::output;
@@ -63,7 +63,9 @@ fn print_progress(event: &DumpProgress) {
 
 fn print_dump_result(result: &opendumper_app::DumpResult) {
     println!("backend:   {} {}", result.backend, result.backend_version);
-    println!("toc:       {}", result.toc_path.display());
+    if let Some(toc) = &result.toc_path {
+        println!("toc:       {}", toc.display());
+    }
     println!("data:      {}", result.data_path.display());
     println!("tracks:    {}", result.track_count);
     println!("bytes:     {}", result.data_bytes);
@@ -150,12 +152,21 @@ fn print_identification(identification: &opendumper_app::Identification) {
 
 fn run_inspect(cli: &Cli, args: &InspectArgs) -> Result<i32, OpenDumperError> {
     if let Some(input) = &args.input {
-        let toc = if input.is_dir() {
-            input.join("disc.toc")
+        let path = if input.is_dir() {
+            let toc = input.join("disc.toc");
+            if toc.exists() {
+                toc
+            } else {
+                input.join("disc.cue")
+            }
         } else {
             input.clone()
         };
-        let analysis = analyze_toc(&toc)?;
+        let analysis = if path.extension().is_some_and(|extension| extension == "cue") {
+            analyze_cue(&path)?
+        } else {
+            analyze_toc(&path)?
+        };
         let identification = if let Some(data_file) = &analysis.data_file {
             let mut image = FileImage::open(data_file)?;
             identify(

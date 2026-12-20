@@ -189,8 +189,9 @@ pub struct DumpResult {
     pub backend: String,
     /// Backend version string.
     pub backend_version: String,
-    /// Final TOC path (always produced).
-    pub toc_path: PathBuf,
+    /// Final TOC path for TOC output; `None` for CUE output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toc_path: Option<PathBuf>,
     /// Final CUE path when the CUE output format was requested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cue_path: Option<PathBuf>,

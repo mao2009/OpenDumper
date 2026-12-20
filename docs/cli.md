@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | `doctor` | 環境・ドライブ・未実装機能の診断 | 実装済み |
 | `drives` | 光学ドライブ列挙 | 実装済み (Linux) |
-| `inspect --input PATH` | 保存済み BIN/TOC のプラットフォーム識別 | 実装済み |
+| `inspect --input PATH` | 保存済み TOC/BIN または CUE/BIN のプラットフォーム識別 | 実装済み |
 | `inspect --drive PATH` | ドライブと媒体情報 | スタブ |
 | `identify --source SRC` | 媒体識別 | スタブ |
 | `plan --drive PATH` | 書き込みなしの計画表示 | スタブ |
@@ -160,12 +160,11 @@ opendumper mcp serve
 | `--toc2cue PATH` | CUE 出力時の toc2cue。省略時は PATH から検出 |
 
 - `bin-toc` は cdrdao の TOC + BIN。
-- `bin-cue` は TOC/BIN に加えて `toc2cue` で CUE を生成する。CUE は TOC とトラック数・モード・開始位置・pregap を比較して検証する。
+- `bin-cue` は `toc2cue` で CUE を生成し、最終成果物を `disc.cue` + `disc.bin` とする (TOC は最終成果物に含めない)。CUE は TOC とトラック数・モード・開始位置・pregap を比較して検証する。
 - `bin-cue` は `toc2cue` (cdrdao パッケージ) を必要とする。`bin-toc` は不要。
 - toc2cue は音声トラックのバイトオーダーに関する警告を出す。BIN は変更しない。
-- 音声トラックを含む TOC では、CUE/BIN の音声互換性が未確定のため `bin-cue` を拒否し、
-  `OWNER_DECISION_REQUIRED` を返す。`bin-toc` はそのまま利用できる。
-- データのみの TOC では、toc2cue の警告を DumpResult の limitations に含める。
+- CD-DA 音声トラックは 16bit PCM サンプル単位で little-endian へ変換する。データトラックはバイト単位で維持し、変換前後でデータ領域の完全一致・音声の逆変換一致を検証する。
+- toc2cue の警告は DumpResult の limitations に含める。
 - cdrdao の終了コード 0 だけでは成功にしない。TOC のトラックと DATAFILE 参照を検証し、
   上書きなしで確定する。
 - 品質は `READ_COMPLETE` であり `VERIFIED` ではない。C2・オフセット・Redump 照合は未実施。

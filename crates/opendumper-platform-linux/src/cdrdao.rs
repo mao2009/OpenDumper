@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -297,20 +297,11 @@ impl DiscDumper for CdrdaoDumper {
                 progress(DumpProgress::BackendFinished { succeeded: true });
                 let (track_count, data_bytes, validated_data) =
                     validate_artifact(&toc_path, &data_path)?;
-                let data_sha256 = sha256(&validated_data)?;
+                let mut data_sha256 = sha256(&validated_data)?;
                 let mut cue_path = None;
+                let mut staging: Option<PathBuf> = None;
+                let mut audio_swapped = false;
                 let mut cue_warnings = Vec::new();
-                if request.format() == DumpFormat::BinCue && toc_contains_audio(&toc_path)? {
-                    let kept = work.path().to_path_buf();
-                    work.keep();
-                    return Err(OpenDumperError::new(
-                        ErrorCode::Unsupported,
-                        format!(
-                            "OWNER_DECISION_REQUIRED: cdrdao writes big-endian audio and CUE/BIN audio compatibility needs an approved byte-order conversion; use --format bin-toc. Work directory kept at {}",
-                            kept.display()
-                        ),
-                    ));
-                }
                 if request.format() == DumpFormat::BinCue {
                     let cue = work.path().join("disc.cue");
                     let toc_sha256 = sha256(&toc_path)?;
@@ -329,17 +320,35 @@ impl DiscDumper for CdrdaoDumper {
                         ));
                     }
                     validate_cue(&toc_path, &cue, &validated_data)?;
+
+                    let ranges = audio_ranges(&toc_path)?;
+                    let stage = work.path().join("final");
+                    fs::create_dir(&stage)?;
+                    if ranges.is_empty() {
+                        fs::hard_link(&validated_data, stage.join("disc.bin"))?;
+                    } else {
+                        let swapped = work.path().join("disc.swapped.bin");
+                        swap_audio_ranges(&validated_data, &swapped, &ranges)?;
+                        verify_swapped(&validated_data, &swapped, &ranges)?;
+                        fs::rename(&swapped, stage.join("disc.bin"))?;
+                        audio_swapped = true;
+                    }
+                    fs::copy(&cue, stage.join("disc.cue"))?;
+                    verify_final_layout(&stage)?;
+                    data_sha256 = sha256(&stage.join("disc.bin"))?;
                     progress(DumpProgress::CueValidated {
                         path: plan.path().join("disc.cue"),
                     });
                     cue_path = Some(plan.path().join("disc.cue"));
+                    staging = Some(stage);
                 }
                 progress(DumpProgress::ArtifactValidated {
                     track_count,
                     data_bytes,
                 });
                 let identification = identify_best_effort(&toc_path, &validated_data);
-                if let Err(error) = work.commit_directory(work.path(), &plan) {
+                let commit_source = staging.as_deref().unwrap_or_else(|| work.path());
+                if let Err(error) = work.commit_directory(commit_source, &plan) {
                     work.keep();
                     return Err(error);
                 }
@@ -356,6 +365,11 @@ impl DiscDumper for CdrdaoDumper {
                 for warning in cue_warnings {
                     limitations.push(format!("toc2cue: {warning}"));
                 }
+                if audio_swapped {
+                    limitations.push(
+                        "CD-DA audio was byte-swapped from cdrdao big-endian to little-endian PCM; data tracks are unchanged".to_string(),
+                    );
+                }
                 if identification.status() != IdentificationStatus::Identified {
                     limitations.push(
                         "platform could not be identified; the dump remains valid".to_string(),
@@ -364,7 +378,9 @@ impl DiscDumper for CdrdaoDumper {
                 Ok(DumpResult {
                     backend: "cdrdao".to_string(),
                     backend_version: self.version.clone(),
-                    toc_path: plan.path().join("disc.toc"),
+                    toc_path: cue_path
+                        .as_ref()
+                        .map_or_else(|| Some(plan.path().join("disc.toc")), |_| None),
                     cue_path,
                     data_path: plan.path().join("disc.bin"),
                     track_count,
@@ -1070,10 +1086,367 @@ fn validate_cue(
     Ok(())
 }
 
-fn toc_contains_audio(path: &Path) -> Result<bool, OpenDumperError> {
-    Ok(parse_toc_tracks(path)?
-        .iter()
-        .any(|track| track.format.is_audio()))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AudioRange {
+    start: u64,
+    length: u64,
+}
+
+impl AudioRange {
+    fn end(self) -> u64 {
+        self.start + self.length
+    }
+}
+
+fn audio_ranges(toc_path: &Path) -> Result<Vec<AudioRange>, OpenDumperError> {
+    let text = fs::read_to_string(toc_path)?;
+    let mut ranges: Vec<AudioRange> = Vec::new();
+    let mut current: Option<(Option<u64>, Option<u64>)> = None; // start, length
+    let mut in_audio = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        if let Some(mode) = line.strip_prefix("TRACK ") {
+            if let Some((start, length)) = current.take() {
+                push_audio_range(&mut ranges, start, length)?;
+            }
+            in_audio = TrackFormat::from_toc(mode)?.is_audio();
+            if in_audio {
+                current = Some((None, None));
+            }
+            continue;
+        }
+        if !in_audio {
+            continue;
+        }
+        if line.starts_with("INDEX ") {
+            return Err(invalid("TOC INDEX in an audio track is not supported"));
+        }
+        if line.starts_with("START ")
+            || line.starts_with("PREGAP ")
+            || line.starts_with("ZERO ")
+            || line.starts_with("SILENCE ")
+        {
+            // Generated pregap, not part of the audio file range.
+            continue;
+        }
+        if let Some((kind, rest)) = split_reference(line) {
+            if kind == ReferenceKind::Data {
+                return Err(invalid("data reference inside an audio track"));
+            }
+            let (name, rest) = quoted_name(rest)?;
+            let _ = name;
+            let rest = rest.split("//").next().unwrap_or(rest);
+            let tokens: Vec<&str> = rest.split_whitespace().collect();
+            if tokens.first() == Some(&"SWAP") {
+                return Err(invalid("TOC SWAP is not supported"));
+            }
+            let offset = tokens
+                .iter()
+                .find_map(|token| token.strip_prefix('#'))
+                .map_or(Ok(0_u64), |value| {
+                    value
+                        .parse::<u64>()
+                        .map_err(|_| invalid("invalid byte offset in TOC"))
+                })?;
+            if !offset.is_multiple_of(2352) {
+                return Err(invalid("TOC audio offset is not sector aligned"));
+            }
+            let numeric: Vec<&str> = tokens
+                .iter()
+                .copied()
+                .filter(|token| !token.starts_with('#'))
+                .collect();
+            let start_token = numeric.first().copied().unwrap_or("0");
+            let start_frames = if start_token == "0" {
+                0
+            } else if start_token.contains(':') {
+                parse_msf(start_token)?
+            } else {
+                return Err(invalid(
+                    "non-zero scalar audio sample starts are not supported",
+                ));
+            };
+            let length_token = numeric
+                .get(1)
+                .copied()
+                .ok_or_else(|| invalid("audio track has no length"))?;
+            if !length_token.contains(':') {
+                return Err(invalid("scalar audio lengths are not supported"));
+            }
+            let length_frames = parse_msf(length_token)?;
+            if current.as_ref().is_some_and(|(start, _)| start.is_some()) {
+                return Err(invalid("multiple audio file references in one track"));
+            }
+            let start = (offset / 2352)
+                .checked_add(start_frames)
+                .and_then(|frames| frames.checked_mul(2352))
+                .ok_or_else(|| invalid("audio range overflows"))?;
+            let length = length_frames
+                .checked_mul(2352)
+                .ok_or_else(|| invalid("audio length overflows"))?;
+            current = Some((Some(start), Some(length)));
+            continue;
+        }
+        if is_ignorable_toc(line) {
+            continue;
+        }
+        return Err(invalid("unsupported TOC command in audio track"));
+    }
+    if let Some((start, length)) = current.take() {
+        push_audio_range(&mut ranges, start, length)?;
+    }
+    Ok(ranges)
+}
+
+fn push_audio_range(
+    ranges: &mut Vec<AudioRange>,
+    start: Option<u64>,
+    length: Option<u64>,
+) -> Result<(), OpenDumperError> {
+    let start = start.ok_or_else(|| invalid("audio track start is unknown"))?;
+    let length = length.ok_or_else(|| invalid("audio track length is unknown"))?;
+    if !start.is_multiple_of(2) || !length.is_multiple_of(2) {
+        return Err(invalid("audio range is not 16-bit sample aligned"));
+    }
+    if length == 0 {
+        return Err(invalid("audio track is empty"));
+    }
+    if let Some(previous) = ranges.last()
+        && start < previous.end()
+    {
+        return Err(invalid("audio track ranges overlap"));
+    }
+    ranges.push(AudioRange { start, length });
+    Ok(())
+}
+
+fn swap_audio_ranges(
+    source: &Path,
+    destination: &Path,
+    ranges: &[AudioRange],
+) -> Result<(), OpenDumperError> {
+    let size = fs::metadata(source)?.len();
+    let mut input = File::open(source)?;
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)?;
+    let mut position = 0_u64;
+    for range in ranges {
+        if range.end() > size {
+            return Err(invalid("audio range extends past the data file"));
+        }
+        copy_exact(&mut input, &mut output, range.start - position)?;
+        swap_exact(&mut input, &mut output, range.length)?;
+        position = range.end();
+    }
+    copy_exact(&mut input, &mut output, size - position)?;
+    output.sync_all()?;
+    Ok(())
+}
+
+fn copy_exact(input: &mut File, output: &mut File, bytes: u64) -> Result<(), OpenDumperError> {
+    let copied = std::io::copy(&mut input.take(bytes), output)?;
+    if copied != bytes {
+        return Err(invalid("short copy while processing the data file"));
+    }
+    Ok(())
+}
+
+fn swap_exact(input: &mut File, output: &mut File, mut bytes: u64) -> Result<(), OpenDumperError> {
+    let mut buffer = vec![0_u8; 64 * 1024];
+    while bytes > 0 {
+        let want = usize::try_from(bytes.min(buffer.len() as u64)).unwrap_or(buffer.len());
+        let want = if want.is_multiple_of(2) {
+            want
+        } else {
+            want - 1
+        };
+        if want == 0 {
+            return Err(invalid("audio range has an odd byte count"));
+        }
+        input.read_exact(&mut buffer[..want])?;
+        let mut index = 0;
+        while index + 1 < want {
+            buffer.swap(index, index + 1);
+            index += 2;
+        }
+        output.write_all(&buffer[..want])?;
+        bytes -= u64::try_from(want).unwrap_or(u64::MAX);
+    }
+    Ok(())
+}
+
+fn verify_swapped(
+    source: &Path,
+    swapped: &Path,
+    ranges: &[AudioRange],
+) -> Result<(), OpenDumperError> {
+    if fs::metadata(source)?.len() != fs::metadata(swapped)?.len() {
+        return Err(invalid("converted data size differs from the source"));
+    }
+    let mut original = File::open(source)?;
+    let mut converted = File::open(swapped)?;
+    let size = fs::metadata(source)?.len();
+    let mut position = 0_u64;
+    for range in ranges {
+        compare_direct(&mut original, &mut converted, range.start - position)?;
+        compare_swapped(&mut original, &mut converted, range.length)?;
+        position = range.end();
+    }
+    compare_direct(&mut original, &mut converted, size - position)?;
+    Ok(())
+}
+
+fn compare_direct(
+    left: &mut File,
+    right: &mut File,
+    mut bytes: u64,
+) -> Result<(), OpenDumperError> {
+    let mut a = vec![0_u8; 64 * 1024];
+    let mut b = vec![0_u8; 64 * 1024];
+    while bytes > 0 {
+        let want = usize::try_from(bytes.min(a.len() as u64)).unwrap_or(a.len());
+        left.read_exact(&mut a[..want])?;
+        right.read_exact(&mut b[..want])?;
+        if a[..want] != b[..want] {
+            return Err(invalid("non-audio data changed during CUE/BIN conversion"));
+        }
+        bytes -= u64::try_from(want).unwrap_or(u64::MAX);
+    }
+    Ok(())
+}
+
+fn compare_swapped(
+    left: &mut File,
+    right: &mut File,
+    mut bytes: u64,
+) -> Result<(), OpenDumperError> {
+    let mut a = vec![0_u8; 64 * 1024];
+    let mut b = vec![0_u8; 64 * 1024];
+    while bytes > 0 {
+        let want = usize::try_from(bytes.min(a.len() as u64)).unwrap_or(a.len());
+        let want = if want.is_multiple_of(2) {
+            want
+        } else {
+            want - 1
+        };
+        if want == 0 {
+            return Err(invalid("audio range has an odd byte count"));
+        }
+        left.read_exact(&mut a[..want])?;
+        right.read_exact(&mut b[..want])?;
+        let mut index = 0;
+        while index + 1 < want {
+            a.swap(index, index + 1);
+            index += 2;
+        }
+        if a[..want] != b[..want] {
+            return Err(invalid("audio samples changed during CUE/BIN conversion"));
+        }
+        bytes -= u64::try_from(want).unwrap_or(u64::MAX);
+    }
+    Ok(())
+}
+
+fn verify_final_layout(directory: &Path) -> Result<(), OpenDumperError> {
+    let mut names: Vec<String> = fs::read_dir(directory)?
+        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<_, _>>()?;
+    names.sort();
+    if names != ["disc.bin", "disc.cue"] {
+        return Err(invalid(
+            "final CUE artifact must contain exactly disc.bin and disc.cue",
+        ));
+    }
+    Ok(())
+}
+
+/// Analyze a CUE/BIN pair for identification.
+///
+/// # Errors
+///
+/// Returns an error for an unreadable CUE, an unsafe file reference, or an
+/// unsupported CUE structure.
+pub fn analyze_cue(cue_path: &Path) -> Result<TocAnalysis, OpenDumperError> {
+    let text = fs::read_to_string(cue_path)?;
+    let base = fs::canonicalize(cue_path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let mut data_file = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("FILE ") {
+            let (name, _) = quoted_name(rest)?;
+            let name = Path::new(name);
+            if name.is_absolute()
+                || name
+                    .components()
+                    .any(|component| matches!(component, std::path::Component::ParentDir))
+            {
+                return Err(invalid("CUE file reference is not a safe relative path"));
+            }
+            let path = fs::canonicalize(base.join(name))?;
+            if !path.starts_with(&base) {
+                return Err(invalid("CUE file reference escapes its directory"));
+            }
+            data_file = Some(path);
+            break;
+        }
+    }
+    let data_file = data_file.ok_or_else(|| invalid("CUE has no BINARY file"))?;
+    let size = fs::metadata(&data_file)?.len();
+    let tracks = parse_cue_tracks(cue_path, &data_file, size)?;
+    let mut audio_tracks = 0_usize;
+    let mut data_tracks = 0_usize;
+    let mut data_track = None;
+    for (index, track) in tracks.iter().enumerate() {
+        if track.format == TrackFormat::Audio {
+            audio_tracks += 1;
+            continue;
+        }
+        data_tracks += 1;
+        if data_track.is_some() {
+            continue;
+        }
+        let start = track
+            .start_frame
+            .checked_mul(2352)
+            .ok_or_else(|| invalid("CUE track offset overflows"))?;
+        let end = match tracks.get(index + 1) {
+            Some(next) => {
+                let next = next
+                    .start_frame
+                    .checked_mul(2352)
+                    .ok_or_else(|| invalid("CUE track offset overflows"))?;
+                if next > start {
+                    TrackEnd::Confirmed(next)
+                } else {
+                    TrackEnd::Unknown
+                }
+            }
+            None => TrackEnd::FileEnd,
+        };
+        let mode = match track.format {
+            TrackFormat::Mode1Raw => DataTrackMode::Mode1Raw,
+            TrackFormat::Mode2Raw => DataTrackMode::Mode2Raw,
+            TrackFormat::Audio => continue,
+        };
+        let number = u8::try_from(index + 1).map_err(|_| invalid("too many tracks"))?;
+        data_track = Some(DataTrack::new(number, start, mode).with_end(end));
+    }
+    let media_type = match (audio_tracks > 0, data_tracks > 0) {
+        (true, true) => MediaType::MixedMode,
+        (false, true) => MediaType::CdRom,
+        (true, false) => MediaType::CdDa,
+        (false, false) => MediaType::Unknown,
+    };
+    Ok(TocAnalysis {
+        data_track,
+        data_file: Some(data_file),
+        media_type,
+    })
 }
 
 fn validate_artifact(
@@ -1397,7 +1770,7 @@ fn invalid(message: &str) -> OpenDumperError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opendumper_app::DumpOptions;
+    use opendumper_app::{DumpOptions, Platform};
     use std::os::unix::fs::PermissionsExt;
     use std::sync::{
         OnceLock,
@@ -1451,6 +1824,7 @@ mod tests {
         toc2cue_mismatch: PathBuf,
         toc2cue_corrupt: PathBuf,
         toc2cue_toc_corrupt: PathBuf,
+        toc2cue_audio: PathBuf,
         audio_toc: PathBuf,
         zero_only: PathBuf,
         silence_only: PathBuf,
@@ -1580,6 +1954,14 @@ FILE "disc.bin" BINARY
     INDEX 01 00:00:00
 CUE
 exit 0"#;
+            let toc2cue_audio = r#"cat > "$2" <<'CUE'
+FILE "disc.bin" BINARY
+  TRACK 01 AUDIO
+    INDEX 01 00:00:00
+  TRACK 02 MODE1/2352
+    INDEX 01 00:00:01
+CUE
+exit 0"#;
             let audio_toc = format!(
                 "{version}{}",
                 r#"data=""; toc=""; prev=""
@@ -1671,6 +2053,7 @@ exit 0"#
                 toc2cue_mismatch: write("toc2cue_mismatch", toc2cue_mismatch),
                 toc2cue_corrupt: write("toc2cue_corrupt", toc2cue_corrupt),
                 toc2cue_toc_corrupt: write("toc2cue_toc_corrupt", toc2cue_toc_corrupt),
+                toc2cue_audio: write("toc2cue_audio", toc2cue_audio),
                 audio_toc: write("audio_toc", &audio_toc),
                 zero_only: write("zero_only", &zero_only),
                 silence_only: write("silence_only", &silence_only),
@@ -1712,7 +2095,7 @@ exit 0"#
         assert_eq!(result.track_count, 1);
         assert_eq!(result.data_bytes, 2352);
         assert_eq!(result.quality, QualityState::ReadComplete);
-        assert!(result.toc_path.is_file());
+        assert!(result.toc_path.as_ref().expect("toc").is_file());
         assert!(result.data_path.is_file());
         assert!(scratch.path().join("out").is_dir());
         assert!(
@@ -1780,16 +2163,22 @@ exit 0"#
     }
 
     #[test]
-    fn audio_cue_output_requires_an_owner_decision() {
+    fn audio_cue_output_is_converted_and_validated() {
         let (scratch, result) = run_cue_dump_with(
             &fixtures().audio_toc,
-            Some(&fixtures().toc2cue_ok),
+            Some(&fixtures().toc2cue_audio),
             "cue-audio",
         );
-        let error = result.expect_err("must refuse unproven audio byte order");
-        assert_eq!(error.code(), ErrorCode::Unsupported);
-        assert!(error.message().contains("OWNER_DECISION_REQUIRED"));
-        assert!(!scratch.path().join("out").exists());
+        let result = result.expect("audio cue dump");
+        assert!(result.cue_path.expect("cue").is_file());
+        assert!(result.toc_path.is_none());
+        let output = scratch.path().join("out");
+        let mut names: Vec<_> = fs::read_dir(&output)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["disc.bin", "disc.cue"]);
     }
 
     #[test]
@@ -1808,7 +2197,7 @@ exit 0"#
         let result = result.expect("cue dump");
         let cue = result.cue_path.expect("cue path");
         assert!(cue.is_file());
-        assert!(result.toc_path.is_file());
+        assert!(result.toc_path.is_none());
         assert!(result.data_path.is_file());
         assert!(scratch.path().join("out").is_dir());
     }
@@ -1885,6 +2274,72 @@ exit 0"#
         let toc = "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" 0\n";
         let cue = "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:10\n";
         assert!(validate_pair(toc, cue, 10).is_err());
+    }
+
+    #[test]
+    fn swap_audio_is_reversible_on_synthetic_pcm() {
+        let scratch = Scratch::new("swap");
+        let source = scratch.path().join("source.bin");
+        let original = [0x12_u8, 0x34, 0xFF, 0x00, 0x80, 0x01, 0x00, 0x00];
+        fs::write(&source, original).expect("source");
+        let ranges = [AudioRange {
+            start: 2,
+            length: 4,
+        }];
+        let swapped = scratch.path().join("swapped.bin");
+        swap_audio_ranges(&source, &swapped, &ranges).expect("swap");
+        verify_swapped(&source, &swapped, &ranges).expect("verify");
+        assert_eq!(
+            fs::read(&swapped).unwrap(),
+            [0x12, 0x34, 0x00, 0xFF, 0x01, 0x80, 0x00, 0x00]
+        );
+        let back = scratch.path().join("back.bin");
+        swap_audio_ranges(&swapped, &back, &ranges).expect("reverse");
+        assert_eq!(fs::read(&back).unwrap(), original);
+    }
+
+    #[test]
+    fn analyze_cue_builds_a_data_track_and_identifies() {
+        let scratch = Scratch::new("cue-analyze");
+        let mut bin = vec![0_u8; 4 * 2352];
+        let offset = 2352 + 16 + 0x20;
+        bin[offset..offset + 23].copy_from_slice(b"PC Engine CD-ROM SYSTEM");
+        fs::write(scratch.path().join("disc.bin"), &bin).expect("bin");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .expect("cue");
+        let analysis = analyze_cue(&cue).expect("analysis");
+        assert_eq!(analysis.media_type, MediaType::CdRom);
+        let track = analysis.data_track.expect("data track");
+        assert_eq!(track.start_byte(), 0);
+        assert_eq!(track.end(), TrackEnd::FileEnd);
+        assert_eq!(track.mode(), DataTrackMode::Mode1Raw);
+        let mut image = FileImage::open(analysis.data_file.expect("file")).expect("image");
+        let identification = identify(&mut image, Some(&track), analysis.media_type);
+        assert_eq!(identification.platform(), Platform::PcEngineCdRom2);
+    }
+
+    #[test]
+    #[ignore = "set OPD_EXTERNAL_TOC/BIN to validate external audio swapping"]
+    fn swaps_external_real_media_audio_reversibly() {
+        let toc = std::env::var("OPD_EXTERNAL_TOC").expect("OPD_EXTERNAL_TOC");
+        let bin = std::env::var("OPD_EXTERNAL_BIN").expect("OPD_EXTERNAL_BIN");
+        let bin = PathBuf::from(bin);
+        let ranges = audio_ranges(Path::new(&toc)).expect("audio ranges");
+        assert!(
+            !ranges.is_empty(),
+            "real Mixed Mode disc must contain audio"
+        );
+        let scratch = Scratch::new("external-audio");
+        let swapped = scratch.path().join("swapped.bin");
+        swap_audio_ranges(&bin, &swapped, &ranges).expect("swap");
+        verify_swapped(&bin, &swapped, &ranges).expect("verified swap");
+        let back = scratch.path().join("back.bin");
+        swap_audio_ranges(&swapped, &back, &ranges).expect("reverse");
+        assert_eq!(sha256(&back).unwrap(), sha256(&bin).unwrap());
     }
 
     #[test]
