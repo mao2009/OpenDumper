@@ -145,3 +145,68 @@ DOC206 (protected path modified without trusted-contract verification) を避け
 Phase 0 では `LICENSE` のみを保護する。契約ファイル自体の保護は、契約が main に存在する
 状態になった後のフォローアップ Issue #3 で追加する。これは保護範囲の意図的な段階導入であり、
 保護を恒久的に外すものではない。
+
+
+## 9. 正式品質ゲート (Issue #3)
+
+### 9.1 CI 構成
+
+- Workflow: `Analyzers`
+- Job / Required Check 名: **`Analyzers`**
+- トリガー: `pull_request` (opened/synchronize/reopened)、`main` への push、`workflow_dispatch`
+- `continue-on-error` と `|| true` は使用しない。
+- 4 種のうち 1 つでも失敗・異常終了・未実行・結果不正ならジョブを失敗させる。
+- `run.sh` の集約終了コード: 0 成功、1 違反、2 設定/解析エラー、3 セットアップ/実行失敗、4 未対応/対象なし。
+- `PASS_WORKTREE_ONLY` は PASS ではない。
+- `NO_TARGET` / `UNSUPPORTED` は理由を記録し、成功扱いにしない。
+
+### 9.2 証跡 SHA
+
+`target/analyzer-reports/context.txt` に以下を記録する (artifact として保存)。
+
+- `event`
+- `checked_out_sha` (実際に checkout された SHA)
+- `github_sha`
+- `pr_head_sha` / `pr_base_sha`
+- `analyzers_lock_sha256`
+
+PR の Required Check は GitHub が生成する merge commit に対して実行される。
+Owner が承認するのは PR HEAD SHA であり、両者は同一ではない。
+品質レポートは実際に checkout された SHA (`checked_out_sha`) に紐づけ、PR HEAD・merge SHA・main SHA を混同しない。
+過去 HEAD の PASS を現在 HEAD の PASS として再利用しない。
+
+### 9.3 UNRESOLVED ベースライン
+
+- 正本: `tools/analyzers/architecture-baseline.json`
+- 比較: `tools/analyzers/architecture_baseline.py`
+- 単純な件数比較ではなく、`rule_id|package|module|file|message|precision` のマルチセットで比較する。
+- 新規または増加した UNRESOLVED はゲートを失敗させる。
+- 解消された古いエントリは `STALE` として表示する (自動削除しない)。
+- ベースラインの更新は明示的な `--update` 実行とレビューを必要とする。CI は自動更新しない。
+- 実際の規約違反をベースラインに入れて隠蔽しない。
+- 新規ベースライン項目の採用は Owner 裁定を要する。
+
+現在のベースラインは 34 件で、cfg-gated テスト項目と re-export cycle 警告を含む。
+`UNRESOLVED` は「適合確認済み」ではない。
+
+### 9.3.1 アナライザー側のベースライン機能
+
+architecture-analyzer-rs の pinned revision は baseline モデルを持つが、`check` CLI はベースライン
+ファイルを読まない (upstream `docs/known-limitations.md`)。そのため本リポジトリの
+`architecture_baseline.py` で比較する。upstream が CLI 対応した時点で置き換えを検討する。
+
+### 9.4 Branch protection 設定計画 (未適用)
+
+現状 (2026-12-20 時点、読み取り専用調査): `main` は保護されていない。branch protection なし、ruleset なし。
+
+追加を提案する Required Checks:
+
+- `Rust (fmt, clippy, test, build)`
+- `MSRV (1.88)`
+- `cargo deny (licenses, bans, sources)`
+- `cargo audit (known vulnerabilities)`
+- `Analyzers`
+
+適用は Owner の個別承認後に行う。新規チェックが main で正常に実行されることを確認する前に登録しない。
+
+----

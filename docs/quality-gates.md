@@ -11,7 +11,7 @@
 | QG-002 | Lint | `cargo clippy --workspace --all-targets -- -D warnings` | ブロック |
 | QG-003 | テスト | `cargo test --workspace` | ブロック |
 | QG-004 | ビルド | `cargo build --workspace --locked` | ブロック |
-| QG-005 | アナライザー (必須 4 種) | `tools/analyzers/run.sh --all --format json --base origin/main` | OD-015 で方針承認済み。required 化は #3 |
+| QG-005 | アナライザー (必須 4 種) | `tools/analyzers/run.sh --all --format json --base origin/main` | 必須。workflow は失敗を隠さない。Required Check 登録は #3 / Owner 承認待ち |
 | QG-006 | 依存ライセンス・供給網 | `cargo deny check` | ブロック |
 | QG-007 | 既知脆弱性 | `cargo audit` | ブロック (修正不能なら明示記録) |
 | QG-008 | 独立レビュー | 別エージェント/セッション、read-only | ブロック |
@@ -80,7 +80,7 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
 ### 6.1 現状
 
 - 4 種 (architecture, documentation, knowledge-base, quality-scope) は `tools/analyzers/` で完全 SHA 固定。
-- GitHub Actions の "Analyzers (advisory)" は実行されるが、**required status check ではない**。
+- GitHub Actions の `Analyzers` は実行される。**required status check への登録は未実施** (branch protection 未設定)。
 - 2026-12-19 の結果:
   - architecture: PASS (UNRESOLVED あり)
   - documentation: PASS_WORKTREE_ONLY (base に契約なし)
@@ -92,7 +92,7 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
 1. この PR をマージし、`main` に契約ファイルを導入する。
 2. 次の PR から documentation analyzer が base 契約を使った差分検証を行えることを確認する。
 3. フォローアップ Issue #3 で `documentation.contract.json` の `protected.paths` に契約ファイル自身を戻す。
-4. Analyzer の job 名を "Analyzers (advisory)" から "Analyzers" へ変更し、失敗をブロック扱いにする。
+4. Analyzer の job 名 `Analyzers` を Required Check として登録する (改名は完了済み)。
 5. GitHub の branch protection / ruleset で以下の required checks を設定する (Owner 承認後):
    - Rust (fmt, clippy, test, build)
    - MSRV (1.88)
@@ -101,13 +101,16 @@ QG-005 の必須化は Owner 裁定 (アナライザーの CI 必須化) を待�
    - Analyzers
 6. required check を有効にした後、Draft を解除する前に全 check が最終 HEAD で成功していることを確認する。
 
+2026-12-20 時点: workflow と job 名は `Analyzers` に変更済み。branch protection は未設定 (main は無保護)。#3 は Required Check 適用までクローズしない。
+
 **この PR の PASS_WORKTREE_ONLY は bootstrap 例外であり、恒久的な回避策にしない。**
 branch protection の変更はこのリポジトリからは行っていない。
 
 ### 6.3 architecture-analyzer の UNRESOLVED
 
-2026-12-19 のレポートでは 6 件。すべて `#[cfg(test)]` のテストモジュールに対する
-AA-RS-008 warning である。
+2026-12-20 のベースラインでは 34 件。`#[cfg(test)]` モジュール由来の項目と
+re-export cycle 警告を含む。`tools/analyzers/architecture-baseline.json` で管理し、
+新規・増加はゲートを失敗させる。UNRESOLVED は適合確認済みではない。
 
 | 対象ファイル | 原因 | cfg 条件 | 未解析範囲 |
 | --- | --- | --- | --- |
