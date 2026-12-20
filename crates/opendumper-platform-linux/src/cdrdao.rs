@@ -136,6 +136,14 @@ fn probe_version(
             "cdrdao version probe was interrupted",
         ));
     }
+    // cdrdao 1.2.4 exits 1 for the help probe. Other exits and signals are
+    // treated as abnormal rather than parsed as a version.
+    if output.status().signal.is_some() || !matches!(output.status().code, Some(0 | 1)) {
+        return Err(OpenDumperError::new(
+            ErrorCode::Unsupported,
+            "cdrdao version probe exited abnormally",
+        ));
+    }
     if output.output_truncated() {
         return Err(OpenDumperError::new(
             ErrorCode::Unsupported,
@@ -266,68 +274,270 @@ fn validate_artifact(
     })?;
     let base = fs::canonicalize(toc_path.parent().unwrap_or_else(|| Path::new(".")))?;
     let expected_data = fs::canonicalize(expected_data)?;
+    let file_size = fs::metadata(&expected_data)?.len();
+
     let mut track_count = 0_usize;
-    let mut references = 0_usize;
+    let mut current: Option<TrackState> = None;
     for line in text.lines() {
         let line = line.trim();
-        if line.starts_with("TRACK ") {
-            track_count += 1;
-        }
-        // cdrdao emits FILE for audio and DATAFILE for data tracks, often
-        // repeating the same image with byte offsets.
-        let Some(rest) = line
-            .strip_prefix("DATAFILE ")
-            .or_else(|| line.strip_prefix("FILE "))
-        else {
+        if line.is_empty() || line.starts_with("//") {
             continue;
-        };
-        let rest = rest.trim_start();
-        let Some(rest) = rest.strip_prefix('"') else {
-            return Err(invalid("TOC data reference is not quoted"));
-        };
-        let Some(end) = rest.find('"') else {
-            return Err(invalid("TOC data reference is not terminated"));
-        };
-        let name = Path::new(&rest[..end]);
-        if name.is_absolute() {
-            return Err(invalid("TOC data reference must be relative"));
         }
-        if name
-            .components()
-            .any(|component| matches!(component, std::path::Component::ParentDir))
-        {
-            return Err(invalid("TOC data reference must not contain '..'"));
+        if let Some(mode) = line.strip_prefix("TRACK ") {
+            if let Some(track) = current.take() {
+                finish_track(&track)?;
+            }
+            let mode = if mode.starts_with("AUDIO") {
+                TrackMode::Audio
+            } else if mode.starts_with("MODE") {
+                TrackMode::Data
+            } else {
+                return Err(invalid("unsupported TRACK mode in TOC"));
+            };
+            current = Some(TrackState {
+                mode,
+                sources: 0,
+                data_sources: 0,
+            });
+            track_count += 1;
+            continue;
         }
-        let path = fs::canonicalize(base.join(name))?;
-        if !path.starts_with(&base) {
-            return Err(invalid("TOC data reference escapes the work directory"));
+        if line.starts_with("ZERO ") || line.starts_with("SILENCE ") {
+            let track = current
+                .as_mut()
+                .ok_or_else(|| invalid("TOC data statement outside a track"))?;
+            track.sources += 1;
+            if line.starts_with("ZERO ") {
+                track.data_sources += 1;
+            }
+            continue;
         }
-        if path != expected_data {
-            return Err(invalid("TOC references an unexpected data file"));
+        if let Some((kind, rest)) = split_reference(line) {
+            let track = current
+                .as_mut()
+                .ok_or_else(|| invalid("TOC data reference outside a track"))?;
+            track.sources += 1;
+            if kind == ReferenceKind::Data {
+                track.data_sources += 1;
+            }
+            validate_reference(kind, rest, &base, &expected_data, file_size)?;
         }
-        references += 1;
+    }
+    if let Some(track) = current.take() {
+        finish_track(&track)?;
     }
     if track_count == 0 {
         return Err(invalid("TOC contains no tracks"));
     }
-    if references == 0 {
-        return Err(invalid("TOC references no data file"));
-    }
-    let data_bytes = fs::metadata(&expected_data)?.len();
-    if data_bytes == 0 {
+    if file_size == 0 {
         return Err(invalid("TOC data file is empty"));
     }
     // We always ask cdrdao for raw sectors.
-    if !data_bytes.is_multiple_of(2352) {
+    if !file_size.is_multiple_of(2352) {
         return Err(invalid("raw data size is not 2352-byte aligned"));
     }
     let minimum = u64::try_from(track_count)
         .unwrap_or(u64::MAX)
         .saturating_mul(2352);
-    if data_bytes < minimum {
+    if file_size < minimum {
         return Err(invalid("data is too small for the number of tracks"));
     }
-    Ok((track_count, data_bytes, expected_data))
+    Ok((track_count, file_size, expected_data))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrackMode {
+    Audio,
+    Data,
+}
+
+struct TrackState {
+    mode: TrackMode,
+    sources: usize,
+    data_sources: usize,
+}
+
+fn finish_track(track: &TrackState) -> Result<(), OpenDumperError> {
+    if track.sources == 0 {
+        return Err(invalid("TOC track has no data source"));
+    }
+    if track.mode == TrackMode::Data && track.data_sources == 0 {
+        return Err(invalid("TOC data track has no data reference"));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReferenceKind {
+    Data,
+    Audio,
+}
+
+fn split_reference(line: &str) -> Option<(ReferenceKind, &str)> {
+    if let Some(rest) = line.strip_prefix("DATAFILE ") {
+        return Some((ReferenceKind::Data, rest));
+    }
+    if let Some(rest) = line.strip_prefix("FILE ") {
+        return Some((ReferenceKind::Audio, rest));
+    }
+    if let Some(rest) = line.strip_prefix("AUDIOFILE ") {
+        return Some((ReferenceKind::Audio, rest));
+    }
+    None
+}
+
+fn validate_reference(
+    kind: ReferenceKind,
+    rest: &str,
+    base: &Path,
+    expected_data: &Path,
+    file_size: u64,
+) -> Result<(), OpenDumperError> {
+    let (name, rest) = quoted_name(rest)?;
+    // cdrdao appends "// length in bytes: ..." comments to some references.
+    let rest = rest.split("//").next().unwrap_or(rest);
+    let name = Path::new(name);
+    if name.is_absolute() {
+        return Err(invalid("TOC data reference must be relative"));
+    }
+    if name
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(invalid("TOC data reference must not contain '..'"));
+    }
+    let path = fs::canonicalize(base.join(name))?;
+    if !path.starts_with(base) {
+        return Err(invalid("TOC data reference escapes the work directory"));
+    }
+    if path != expected_data {
+        return Err(invalid("TOC references an unexpected data file"));
+    }
+
+    let tokens: Vec<&str> = rest.split_whitespace().collect();
+    let end = match kind {
+        ReferenceKind::Data => {
+            let mut index = 0;
+            let offset = take_byte_offset(&tokens, &mut index)?;
+            let length = match tokens.get(index) {
+                Some(token) => Some(toc_bytes(token, kind)?),
+                None => None,
+            };
+            if index + usize::from(length.is_some()) != tokens.len() {
+                return Err(invalid("unsupported DATAFILE form in TOC"));
+            }
+            offset
+                .unwrap_or(0)
+                .checked_add(length.unwrap_or(file_size))
+                .ok_or_else(|| invalid("TOC data range overflows"))?
+        }
+        ReferenceKind::Audio => {
+            let mut index = 0;
+            if tokens.get(index) == Some(&"SWAP") {
+                index += 1;
+            }
+            let offset = take_byte_offset(&tokens, &mut index)?;
+            let start = match tokens.get(index) {
+                Some(token) => {
+                    index += 1;
+                    toc_bytes(token, kind)?
+                }
+                None => 0,
+            };
+            let length = match tokens.get(index) {
+                Some(token) => {
+                    index += 1;
+                    Some(toc_bytes(token, kind)?)
+                }
+                None => None,
+            };
+            if index != tokens.len() {
+                return Err(invalid("unsupported FILE form in TOC"));
+            }
+            offset
+                .unwrap_or(0)
+                .checked_add(start)
+                .and_then(|value| value.checked_add(length.unwrap_or(file_size)))
+                .ok_or_else(|| invalid("TOC audio range overflows"))?
+        }
+    };
+    if end > file_size {
+        return Err(invalid(
+            "TOC reference extends past the end of the data file",
+        ));
+    }
+    Ok(())
+}
+
+fn quoted_name(rest: &str) -> Result<(&str, &str), OpenDumperError> {
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('"') else {
+        return Err(invalid("TOC data reference is not quoted"));
+    };
+    let Some(end) = rest.find('"') else {
+        return Err(invalid("TOC data reference is not terminated"));
+    };
+    Ok((&rest[..end], &rest[end + 1..]))
+}
+
+fn take_byte_offset(tokens: &[&str], index: &mut usize) -> Result<Option<u64>, OpenDumperError> {
+    let Some(token) = tokens.get(*index) else {
+        return Ok(None);
+    };
+    let Some(value) = token.strip_prefix('#') else {
+        return Ok(None);
+    };
+    *index += 1;
+    value
+        .parse::<u64>()
+        .map(Some)
+        .map_err(|_| invalid("invalid byte offset in TOC"))
+}
+
+fn toc_bytes(token: &str, kind: ReferenceKind) -> Result<u64, OpenDumperError> {
+    if token.contains(':') {
+        let frames = parse_msf(token)?;
+        return frames
+            .checked_mul(2352)
+            .ok_or_else(|| invalid("TOC MSF length overflows"));
+    }
+    let value = token
+        .parse::<u64>()
+        .map_err(|_| invalid("invalid TOC length"))?;
+    match (kind, value) {
+        (_, 0) => Ok(0),
+        // DATAFILE scalar lengths are bytes. FILE scalar values are audio
+        // samples and are not modelled; refuse rather than guess.
+        (ReferenceKind::Data, bytes) => Ok(bytes),
+        (ReferenceKind::Audio, _) => Err(invalid(
+            "unsupported scalar audio sample value in TOC; only MSF or 0 is handled",
+        )),
+    }
+}
+
+fn parse_msf(value: &str) -> Result<u64, OpenDumperError> {
+    let mut parts = value.split(':');
+    let minutes = parts
+        .next()
+        .and_then(|part| part.parse::<u64>().ok())
+        .ok_or_else(|| invalid("invalid MSF value in TOC"))?;
+    let seconds = parts
+        .next()
+        .and_then(|part| part.parse::<u64>().ok())
+        .ok_or_else(|| invalid("invalid MSF value in TOC"))?;
+    let frames = parts
+        .next()
+        .and_then(|part| part.parse::<u64>().ok())
+        .ok_or_else(|| invalid("invalid MSF value in TOC"))?;
+    if parts.next().is_some() || seconds >= 60 || frames >= 75 {
+        return Err(invalid("invalid MSF value in TOC"));
+    }
+    minutes
+        .checked_mul(60)
+        .and_then(|value| value.checked_add(seconds))
+        .and_then(|value| value.checked_mul(75))
+        .and_then(|value| value.checked_add(frames))
+        .ok_or_else(|| invalid("MSF value overflows"))
 }
 
 fn sha256(path: &Path) -> Result<String, OpenDumperError> {
@@ -409,6 +619,14 @@ mod tests {
         absolute_data: PathBuf,
         misaligned: PathBuf,
         multi_reference: PathBuf,
+        absolute_file: PathBuf,
+        parent_dir: PathBuf,
+        different_bin: PathBuf,
+        past_end: PathBuf,
+        overflow: PathBuf,
+        no_data_ref: PathBuf,
+        valid_mixed: PathBuf,
+        bad_version: PathBuf,
     }
 
     /// Create all fake executables once, before any test can spawn them.
@@ -472,6 +690,38 @@ dd if=/dev/zero of="$data" bs=2352 count=2 2>/dev/null
 } > "$toc"
 exit 0"#
             );
+            let ref_fixture = |toc_body: &str, extra: &str| {
+                let body = format!(
+                    r#"toc=""
+for a in "$@"; do toc="$a"; done
+dd if=/dev/zero of=disc.bin bs=2352 count=2 2>/dev/null
+{extra}
+cat > "$toc" <<'TOC'
+{toc_body}
+TOC
+exit 0"#
+                );
+                format!("{version}{body}")
+            };
+            let absolute_file = ref_fixture("TRACK AUDIO\nFILE \"/etc/passwd\" 0 00:00:01", "");
+            let parent_dir = ref_fixture("TRACK AUDIO\nFILE \"../outside.bin\" 0 00:00:01", "");
+            let different_bin = ref_fixture(
+                "TRACK AUDIO\nFILE \"disc.bin\" 0 00:00:01\nTRACK MODE1_RAW\nDATAFILE \"other.bin\" 00:00:01",
+                "dd if=/dev/zero of=other.bin bs=2352 count=1 2>/dev/null",
+            );
+            let past_end = ref_fixture("TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #999999 00:00:01", "");
+            let overflow = ref_fixture(
+                "TRACK MODE1_RAW\nDATAFILE \"disc.bin\" #18446744073709551615 00:00:01",
+                "",
+            );
+            let no_data_ref = ref_fixture("TRACK MODE1_RAW\nPREGAP 00:02:00", "");
+            let valid_mixed = ref_fixture(
+                "TRACK AUDIO\nPREGAP 00:02:00\nFILE \"disc.bin\" 0 00:00:01\nINDEX 01 00:00:00\nTRACK MODE1_RAW\nZERO MODE1_RAW 00:02:00\nDATAFILE \"disc.bin\" #2352 00:00:01",
+                "",
+            );
+            let bad_version = r#"echo "Cdrdao version 1.2.3" >&2
+exit 2"#
+                .to_string();
             let args = format!(
                 "{version}{}",
                 r#"data=""; toc=""; prev=""; device=""; sub=0; speed=""
@@ -528,6 +778,14 @@ exit 0"#
                 absolute_data: write("absolute_data", &absolute_data),
                 misaligned: write("misaligned", &misaligned),
                 multi_reference: write("multi_reference", &multi_reference),
+                absolute_file: write("absolute_file", &absolute_file),
+                parent_dir: write("parent_dir", &parent_dir),
+                different_bin: write("different_bin", &different_bin),
+                past_end: write("past_end", &past_end),
+                overflow: write("overflow", &overflow),
+                no_data_ref: write("no_data_ref", &no_data_ref),
+                valid_mixed: write("valid_mixed", &valid_mixed),
+                bad_version: write("bad_version", &bad_version),
             }
         })
     }
@@ -606,6 +864,87 @@ exit 0"#
         let result = result.expect("dump");
         assert_eq!(result.track_count, 2);
         assert_eq!(result.data_bytes, 4704);
+    }
+
+    #[test]
+    #[ignore = "set OPD_EXTERNAL_TOC and OPD_EXTERNAL_BIN to validate an external artifact"]
+    fn validates_an_external_real_media_artifact() {
+        let toc = std::env::var("OPD_EXTERNAL_TOC").expect("OPD_EXTERNAL_TOC");
+        let bin = std::env::var("OPD_EXTERNAL_BIN").expect("OPD_EXTERNAL_BIN");
+        let (tracks, bytes, path) = validate_artifact(Path::new(&toc), Path::new(&bin))
+            .expect("external artifact must validate");
+        assert!(tracks > 0);
+        assert!(bytes > 0);
+        assert_eq!(path, fs::canonicalize(bin).unwrap());
+    }
+
+    #[test]
+    fn legitimate_mixed_mode_toc_is_accepted() {
+        let (_scratch, result, _) = run_dump(&fixtures().valid_mixed, "valid-mixed");
+        let result = result.expect("dump");
+        assert_eq!(result.track_count, 2);
+    }
+
+    #[test]
+    fn absolute_file_reference_is_rejected() {
+        let (_scratch, result, _) = run_dump(&fixtures().absolute_file, "absolute-file");
+        assert_eq!(
+            result.expect_err("must fail").code(),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn parent_directory_reference_is_rejected() {
+        let (_scratch, result, _) = run_dump(&fixtures().parent_dir, "parent-dir");
+        assert_eq!(
+            result.expect_err("must fail").code(),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn reference_to_a_different_bin_is_rejected() {
+        let (_scratch, result, _) = run_dump(&fixtures().different_bin, "different-bin");
+        assert_eq!(
+            result.expect_err("must fail").code(),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn reference_past_the_bin_end_is_rejected() {
+        let (_scratch, result, _) = run_dump(&fixtures().past_end, "past-end");
+        assert_eq!(
+            result.expect_err("must fail").code(),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn overflowing_reference_is_rejected() {
+        let (_scratch, result, _) = run_dump(&fixtures().overflow, "overflow");
+        assert_eq!(
+            result.expect_err("must fail").code(),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn data_track_without_a_reference_is_rejected() {
+        let (_scratch, result, _) = run_dump(&fixtures().no_data_ref, "no-data-ref");
+        assert_eq!(
+            result.expect_err("must fail").code(),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn abnormal_version_probe_exit_is_rejected() {
+        let Err(error) = CdrdaoDumper::new(fake_cdrdao(&fixtures().bad_version)) else {
+            panic!("abnormal version probe must fail");
+        };
+        assert_eq!(error.code(), ErrorCode::Unsupported);
     }
 
     #[test]
