@@ -12,6 +12,7 @@
 # The package is written to dist/v<version>-<short sha>/ and never replaces an
 # existing directory. Build and staging always use fresh temporary directories.
 set -euo pipefail
+umask 022
 export LC_ALL=C
 
 die() { printf 'package: %s\n' "$*" >&2; exit 1; }

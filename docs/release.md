@@ -185,7 +185,7 @@ Release 作成の直前にタグの参照先を再確認する。
 ```bash
 set -euo pipefail
 tools/release/check-remote-tag.sh "$version" "$APPROVED_SHA"   # 0 以外は停止
-( cd "dist/v$version-${APPROVED_SHA:0:12}" && \
+( cd "dist/v$version-${APPROVED_SHA:0:12}" && sha256sum -c --strict SHA256SUMS && \
   gh release create "v$version" \
     --verify-tag \
     --title "OpenDumper v$version" \
@@ -211,8 +211,8 @@ archive="opendumper-$version-x86_64-unknown-linux-gnu.tar.gz"
 sums=SHA256SUMS
 test -f "$archive"             # ダウンロード済みであること
 test -f "$sums"                # SHA256SUMS 欠落は中止
-grep -Eq "^[0-9a-f]{64}  ${archive}\$" "$sums"   # 期待するアーカイブが記載されている
-sha256sum -c --strict "$sums"  # 不一致・欠落は中止
+pattern=${archive//./\\.}   # 正規表現のメタ文字をエスケープ
+grep -E "^[0-9a-f]{64}  ${pattern}\$" "$sums" | sha256sum -c --strict -
 extract=$(mktemp -d)
 trap 'rm -rf "$extract"' EXIT
 tar -xzf "$archive" -C "$extract"                # 展開失敗は中止

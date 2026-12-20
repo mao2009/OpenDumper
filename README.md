@@ -53,7 +53,7 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 Requires Rust 1.88 or newer (MSRV, Owner-confirmed) with Rust Edition 2024, and Linux for the platform backend.
 
 ```sh
-cargo build --workspace --locked
+cargo build --workspace --release --locked
 cargo test --workspace --locked
 cargo run -- doctor
 cargo run -- drives

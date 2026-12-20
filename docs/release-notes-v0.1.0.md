@@ -56,8 +56,8 @@ sums=SHA256SUMS
 gh release download "v$version" --pattern "$archive" --pattern "$sums"
 test -f "$archive"
 test -f "$sums"
-grep -Eq "^[0-9a-f]{64}  ${archive}\$" "$sums"
-sha256sum -c --strict "$sums"
+pattern=${archive//./\\.}
+grep -E "^[0-9a-f]{64}  ${pattern}\$" "$sums" | sha256sum -c --strict -
 extract=$(mktemp -d)
 trap 'rm -rf "$extract"' EXIT
 tar -xzf "$archive" -C "$extract"
@@ -94,10 +94,10 @@ install -m 755 "target/$target/release/opendumper" "$HOME/.local/bin/opendumper"
 
 - Required CI: Rust (fmt, clippy, test, build), MSRV 1.88, cargo deny, cargo
   audit and the Analyzers.
-- 218 automated tests, including an independent audio-range oracle and
-  mutation-tested boundaries.
+- 218 automated tests, including an independent audio-range oracle for the
+  track boundaries.
 - Real saved PC Engine media verified read-only through the full CLI path
-  (no optical drive access), including an external libcdio CUE/BIN read.
+  (no optical drive access).
 - Playback/burning in real consumer software is **not yet verified**.
 
 ## Error handling and crash safety
