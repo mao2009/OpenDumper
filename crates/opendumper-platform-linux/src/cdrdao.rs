@@ -277,6 +277,7 @@ fn validate_artifact(
     let file_size = fs::metadata(&expected_data)?.len();
 
     let mut track_count = 0_usize;
+    let mut file_references = 0_usize;
     let mut current: Option<TrackState> = None;
     for line in text.lines() {
         let line = line.trim();
@@ -321,6 +322,7 @@ fn validate_artifact(
                 track.data_sources += 1;
             }
             validate_reference(kind, rest, &base, &expected_data, file_size)?;
+            file_references += 1;
         }
     }
     if let Some(track) = current.take() {
@@ -328,6 +330,9 @@ fn validate_artifact(
     }
     if track_count == 0 {
         return Err(invalid("TOC contains no tracks"));
+    }
+    if file_references == 0 {
+        return Err(invalid("TOC has no real data file reference"));
     }
     if file_size == 0 {
         return Err(invalid("TOC data file is empty"));
@@ -627,6 +632,9 @@ mod tests {
         no_data_ref: PathBuf,
         valid_mixed: PathBuf,
         bad_version: PathBuf,
+        zero_only: PathBuf,
+        silence_only: PathBuf,
+        mixed_refs: PathBuf,
     }
 
     /// Create all fake executables once, before any test can spawn them.
@@ -722,6 +730,12 @@ exit 0"#
             let bad_version = r#"echo "Cdrdao version 1.2.3" >&2
 exit 2"#
                 .to_string();
+            let zero_only = ref_fixture("TRACK MODE1_RAW\nZERO MODE1_RAW 00:00:01", "");
+            let silence_only = ref_fixture("TRACK AUDIO\nSILENCE 00:00:01", "");
+            let mixed_refs = ref_fixture(
+                "TRACK AUDIO\nSILENCE 00:00:01\nFILE \"disc.bin\" 0 00:00:01\nTRACK MODE1_RAW\nZERO MODE1_RAW 00:02:00\nDATAFILE \"disc.bin\" #2352 00:00:01",
+                "",
+            );
             let args = format!(
                 "{version}{}",
                 r#"data=""; toc=""; prev=""; device=""; sub=0; speed=""
@@ -786,6 +800,9 @@ exit 0"#
                 no_data_ref: write("no_data_ref", &no_data_ref),
                 valid_mixed: write("valid_mixed", &valid_mixed),
                 bad_version: write("bad_version", &bad_version),
+                zero_only: write("zero_only", &zero_only),
+                silence_only: write("silence_only", &silence_only),
+                mixed_refs: write("mixed_refs", &mixed_refs),
             }
         })
     }
@@ -876,6 +893,25 @@ exit 0"#
         assert!(tracks > 0);
         assert!(bytes > 0);
         assert_eq!(path, fs::canonicalize(bin).unwrap());
+    }
+
+    #[test]
+    fn zero_only_and_silence_only_tocs_are_rejected() {
+        for (script, name) in [
+            (&fixtures().zero_only, "zero-only"),
+            (&fixtures().silence_only, "silence-only"),
+        ] {
+            let (_scratch, result, _) = run_dump(script, name);
+            let error = result.expect_err("must fail without a real file reference");
+            assert_eq!(error.code(), ErrorCode::InvalidArgument);
+        }
+    }
+
+    #[test]
+    fn zero_and_silence_mixed_with_a_real_reference_are_accepted() {
+        let (_scratch, result, _) = run_dump(&fixtures().mixed_refs, "mixed-refs");
+        let result = result.expect("dump");
+        assert_eq!(result.track_count, 2);
     }
 
     #[test]
