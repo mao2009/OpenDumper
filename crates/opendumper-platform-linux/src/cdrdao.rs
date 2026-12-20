@@ -321,7 +321,7 @@ impl DiscDumper for CdrdaoDumper {
                     }
                     validate_cue(&toc_path, &cue, &validated_data)?;
 
-                    let ranges = audio_ranges(&toc_path)?;
+                    let ranges = audio_ranges(&toc_path, fs::metadata(&validated_data)?.len())?;
                     let stage = work.path().join("final");
                     fs::create_dir(&stage)?;
                     if ranges.is_empty() {
@@ -1098,27 +1098,62 @@ impl AudioRange {
     }
 }
 
-fn audio_ranges(toc_path: &Path) -> Result<Vec<AudioRange>, OpenDumperError> {
+#[allow(clippy::too_many_lines)] // One linear TOC scan with per-track state.
+fn audio_ranges(toc_path: &Path, data_size: u64) -> Result<Vec<AudioRange>, OpenDumperError> {
     let text = fs::read_to_string(toc_path)?;
-    let mut ranges: Vec<AudioRange> = Vec::new();
-    let mut current: Option<(Option<u64>, Option<u64>)> = None; // start, length
+    let base = fs::canonicalize(toc_path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let mut tracks: Vec<(u8, Option<u64>, Option<PathBuf>)> = Vec::new();
+    let mut current: Option<(usize, Option<u64>, Option<u64>)> = None;
+    let mut pending: Vec<(usize, Option<u64>, Option<u64>)> = Vec::new();
     let mut in_audio = false;
+    let mut number = 0_u8;
+    let mut ranges = Vec::new();
+
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with("//") {
             continue;
         }
         if let Some(mode) = line.strip_prefix("TRACK ") {
-            if let Some((start, length)) = current.take() {
-                push_audio_range(&mut ranges, start, length)?;
+            number = number
+                .checked_add(1)
+                .ok_or_else(|| invalid("too many TOC tracks"))?;
+            tracks.push((number, None, None));
+            if let Some(item) = current.take() {
+                pending.push(item);
             }
             in_audio = TrackFormat::from_toc(mode)?.is_audio();
             if in_audio {
-                current = Some((None, None));
+                current = Some((tracks.len() - 1, None, None));
             }
             continue;
         }
         if !in_audio {
+            if let Some((_kind, rest)) = split_reference(line) {
+                let (name, rest) = quoted_name(rest)?;
+                let name = Path::new(name);
+                let safe = !name.is_absolute()
+                    && !name
+                        .components()
+                        .any(|component| matches!(component, std::path::Component::ParentDir));
+                if safe && let Ok(file) = fs::canonicalize(base.join(name)) {
+                    let rest = rest.split("//").next().unwrap_or(rest);
+                    let offset = rest
+                        .split_whitespace()
+                        .find_map(|token| token.strip_prefix('#'))
+                        .map_or(Ok(0_u64), |value| {
+                            value
+                                .parse::<u64>()
+                                .map_err(|_| invalid("invalid byte offset in TOC"))
+                        })?;
+                    if let Some(track) = tracks.last_mut()
+                        && track.1.is_none()
+                    {
+                        track.1 = Some(offset / 2352 * 2352);
+                        track.2 = Some(file);
+                    }
+                }
+            }
             continue;
         }
         if line.starts_with("INDEX ") {
@@ -1132,73 +1167,138 @@ fn audio_ranges(toc_path: &Path) -> Result<Vec<AudioRange>, OpenDumperError> {
             // Generated pregap, not part of the audio file range.
             continue;
         }
-        if let Some((kind, rest)) = split_reference(line) {
-            if kind == ReferenceKind::Data {
-                return Err(invalid("data reference inside an audio track"));
+        let Some((kind, rest)) = split_reference(line) else {
+            if is_ignorable_toc(line) {
+                continue;
             }
-            let (name, rest) = quoted_name(rest)?;
-            let _ = name;
-            let rest = rest.split("//").next().unwrap_or(rest);
-            let tokens: Vec<&str> = rest.split_whitespace().collect();
-            if tokens.first() == Some(&"SWAP") {
-                return Err(invalid("TOC SWAP is not supported"));
-            }
-            let offset = tokens
-                .iter()
-                .find_map(|token| token.strip_prefix('#'))
-                .map_or(Ok(0_u64), |value| {
-                    value
-                        .parse::<u64>()
-                        .map_err(|_| invalid("invalid byte offset in TOC"))
-                })?;
-            if !offset.is_multiple_of(2352) {
-                return Err(invalid("TOC audio offset is not sector aligned"));
-            }
-            let numeric: Vec<&str> = tokens
-                .iter()
-                .copied()
-                .filter(|token| !token.starts_with('#'))
-                .collect();
-            let start_token = numeric.first().copied().unwrap_or("0");
-            let start_frames = if start_token == "0" {
-                0
-            } else if start_token.contains(':') {
-                parse_msf(start_token)?
-            } else {
-                return Err(invalid(
-                    "non-zero scalar audio sample starts are not supported",
-                ));
-            };
-            let length_token = numeric
-                .get(1)
-                .copied()
-                .ok_or_else(|| invalid("audio track has no length"))?;
-            if !length_token.contains(':') {
-                return Err(invalid("scalar audio lengths are not supported"));
-            }
-            let length_frames = parse_msf(length_token)?;
-            if current.as_ref().is_some_and(|(start, _)| start.is_some()) {
-                return Err(invalid("multiple audio file references in one track"));
-            }
-            let start = (offset / 2352)
-                .checked_add(start_frames)
-                .and_then(|frames| frames.checked_mul(2352))
-                .ok_or_else(|| invalid("audio range overflows"))?;
-            let length = length_frames
-                .checked_mul(2352)
-                .ok_or_else(|| invalid("audio length overflows"))?;
-            current = Some((Some(start), Some(length)));
-            continue;
+            return Err(invalid("unsupported TOC command in audio track"));
+        };
+        if kind == ReferenceKind::Data {
+            return Err(invalid("data reference inside an audio track"));
         }
-        if is_ignorable_toc(line) {
-            continue;
+        let (name, rest) = quoted_name(rest)?;
+        let name = Path::new(name);
+        if name.is_absolute()
+            || name
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(invalid("TOC audio reference is not a safe relative path"));
         }
-        return Err(invalid("unsupported TOC command in audio track"));
+        let file = fs::canonicalize(base.join(name))?;
+        if !file.starts_with(&base) {
+            return Err(invalid("TOC audio reference escapes the work directory"));
+        }
+        let rest = rest.split("//").next().unwrap_or(rest);
+        let tokens: Vec<&str> = rest.split_whitespace().collect();
+        if tokens.first() == Some(&"SWAP") {
+            return Err(invalid("TOC SWAP is not supported"));
+        }
+        let offset = tokens
+            .iter()
+            .find_map(|token| token.strip_prefix('#'))
+            .map_or(Ok(0_u64), |value| {
+                value
+                    .parse::<u64>()
+                    .map_err(|_| invalid("invalid byte offset in TOC"))
+            })?;
+        if !offset.is_multiple_of(2352) {
+            return Err(invalid("TOC audio offset is not sector aligned"));
+        }
+        let numeric: Vec<&str> = tokens
+            .iter()
+            .copied()
+            .filter(|token| !token.starts_with('#'))
+            .collect();
+        let start_token = numeric.first().copied().unwrap_or("0");
+        let start_frames = if start_token == "0" {
+            0
+        } else if start_token.contains(':') {
+            parse_msf(start_token)?
+        } else {
+            return Err(invalid(
+                "non-zero scalar audio sample starts are not supported",
+            ));
+        };
+        let length = match numeric.get(1).copied() {
+            Some(token) if token.contains(':') => Some(
+                parse_msf(token)?
+                    .checked_mul(2352)
+                    .ok_or_else(|| invalid("audio length overflows"))?,
+            ),
+            Some(_) => return Err(invalid("scalar audio lengths are not supported")),
+            None => None,
+        };
+        let start = (offset / 2352)
+            .checked_add(start_frames)
+            .and_then(|frames| frames.checked_mul(2352))
+            .ok_or_else(|| invalid("audio range overflows"))?;
+        let (_, track_start, track_file) = tracks
+            .get_mut(current.as_ref().map_or(usize::MAX, |(index, _, _)| *index))
+            .ok_or_else(|| invalid("audio reference without a track"))?;
+        if track_start.is_some() {
+            return Err(invalid("multiple audio file references in one track"));
+        }
+        *track_start = Some(start);
+        *track_file = Some(file);
+        if let Some((_, current_start, current_length)) = current.as_mut() {
+            *current_start = Some(start);
+            *current_length = length;
+        }
     }
-    if let Some((start, length)) = current.take() {
-        push_audio_range(&mut ranges, start, length)?;
+    if let Some(item) = current.take() {
+        pending.push(item);
+    }
+    for (index, start, length) in pending {
+        finish_audio_range(index, start, length, &tracks, data_size, &mut ranges)?;
     }
     Ok(ranges)
+}
+
+fn finish_audio_range(
+    index: usize,
+    start: Option<u64>,
+    length: Option<u64>,
+    tracks: &[(u8, Option<u64>, Option<PathBuf>)],
+    data_size: u64,
+    ranges: &mut Vec<AudioRange>,
+) -> Result<(), OpenDumperError> {
+    let Some(start) = start else {
+        // Silence/zero-only audio track: no file data to swap.
+        return Ok(());
+    };
+    let track_end = match tracks.get(index + 1) {
+        Some((_, Some(next_start), Some(next_file))) => {
+            let Some((_, _, Some(track_file))) = tracks.get(index) else {
+                return Err(invalid("audio track file is unknown"));
+            };
+            if next_file != track_file {
+                None
+            } else if *next_start > start {
+                Some(*next_start)
+            } else {
+                None
+            }
+        }
+        Some(_) => None,
+        None => Some(data_size),
+    };
+    let Some(track_end) = track_end else {
+        return Err(invalid("audio track end is unknown; refusing to convert"));
+    };
+    let length = length.unwrap_or_else(|| track_end.saturating_sub(start));
+    let end = start
+        .checked_add(length)
+        .ok_or_else(|| invalid("audio range overflows"))?;
+    if end != track_end {
+        return Err(invalid(
+            "audio range does not match the proven track boundary",
+        ));
+    }
+    if end > data_size {
+        return Err(invalid("audio range extends past the data file"));
+    }
+    push_audio_range(ranges, Some(start), Some(length))
 }
 
 fn push_audio_range(
@@ -2328,7 +2428,8 @@ exit 0"#
         let toc = std::env::var("OPD_EXTERNAL_TOC").expect("OPD_EXTERNAL_TOC");
         let bin = std::env::var("OPD_EXTERNAL_BIN").expect("OPD_EXTERNAL_BIN");
         let bin = PathBuf::from(bin);
-        let ranges = audio_ranges(Path::new(&toc)).expect("audio ranges");
+        let ranges =
+            audio_ranges(Path::new(&toc), fs::metadata(&bin).unwrap().len()).expect("audio ranges");
         assert!(
             !ranges.is_empty(),
             "real Mixed Mode disc must contain audio"
