@@ -12,9 +12,7 @@ function walk(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === 'ja') {
-        continue;
-      }
+      if (entry.name === 'ja') continue;
       files.push(...walk(full));
     } else if (entry.name.endsWith('.md')) {
       files.push(full);
@@ -26,15 +24,11 @@ function walk(directory) {
 function frontmatter(file) {
   const text = fs.readFileSync(file, 'utf8');
   const match = text.match(/^---\n([\s\S]*?)\n---/);
-  if (!match) {
-    return null;
-  }
+  if (!match) return null;
   const fields = {};
   for (const line of match[1].split('\n')) {
     const field = line.match(/^([A-Za-z_]+):\s*(.*)$/);
-    if (field) {
-      fields[field[1]] = field[2].trim().replace(/^"(.*)"$/, '$1');
-    }
+    if (field) fields[field[1]] = field[2].trim().replace(/^"(.*)"$/, '$1');
   }
   return fields;
 }
@@ -82,9 +76,7 @@ for (const page of [...englishPages, ...walkJapanese(japaneseDir)]) {
     continue;
   }
   for (const required of ['title', 'description']) {
-    if (!fields[required]) {
-      failures.push(`${display}: missing "${required}" frontmatter`);
-    }
+    if (!fields[required]) failures.push(`${display}: missing "${required}" frontmatter`);
   }
 }
 
@@ -93,6 +85,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-process.stdout.write(
-  `check:i18n: OK (${englishPages.length} English pages, ${japaneseCount} Japanese pages)\n`,
-);
+process.stdout.write(`check:i18n: OK (${englishPages.length} English pages, ${japaneseCount} Japanese pages)\n`);

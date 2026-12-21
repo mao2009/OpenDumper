@@ -61,9 +61,7 @@ export function validateMcpMigration({
     if (tool.availability !== 'proposed') {
       problems.push(`mcp.json tool ${tool.name} availability is ${JSON.stringify(tool.availability)}, expected "proposed"`);
     }
-    if (tool.schema !== null) {
-      problems.push(`mcp.json tool ${tool.name} publishes a schema; no MCP schema exists yet`);
-    }
+    if (tool.schema !== null) problems.push(`mcp.json tool ${tool.name} publishes a schema; no MCP schema exists yet`);
   }
   if (statuses['opendumper mcp serve']?.status !== 'not_implemented') {
     problems.push(
@@ -71,9 +69,7 @@ export function validateMcpMigration({
     );
   }
   if (!statusNote || !/未実装|Phase 0/.test(statusNote)) {
-    problems.push(
-      `docs/mcp.md status note ${JSON.stringify(statusNote)} no longer says 未実装/Phase 0`,
-    );
+    problems.push(`docs/mcp.md status note ${JSON.stringify(statusNote)} no longer says 未実装/Phase 0`);
   }
   if (mcpServe.exitCode !== 3 || mcpServe.code !== 'NOT_IMPLEMENTED') {
     problems.push(
@@ -81,13 +77,9 @@ export function validateMcpMigration({
     );
   }
   if (mcpHelpCommands.join(',') !== 'serve') {
-    problems.push(
-      `opendumper mcp --help lists ${JSON.stringify(mcpHelpCommands)}, expected only ["serve"]`,
-    );
+    problems.push(`opendumper mcp --help lists ${JSON.stringify(mcpHelpCommands)}, expected only ["serve"]`);
   }
-  if (problems.length > 0) {
-    throw new Error(migrationMessage(problems));
-  }
+  if (problems.length > 0) throw new Error(migrationMessage(problems));
 }
 
 function run(binary, args) {
@@ -114,7 +106,6 @@ function main() {
   const mcp = JSON.parse(fs.readFileSync(GENERATED_FILES.mcp, 'utf8'));
   const statuses = JSON.parse(fs.readFileSync(CLI_STATUS_FILE, 'utf8')).statuses;
   const statusNote = parseStatusNote(fs.readFileSync(MCP_DOC, 'utf8'));
-
   const serve = run(CLI_BINARY, ['--json', 'mcp', 'serve']);
   let code = null;
   try {
@@ -127,12 +118,10 @@ function main() {
     );
     process.exit(1);
   }
-
   const help = run(CLI_BINARY, ['mcp', '--help']);
   const mcpHelpCommands = parseHelp(help.stdout)
     .commands.map((command) => command.name)
     .filter((name) => name !== 'help');
-
   try {
     validateMcpMigration({
       mcp,
@@ -145,13 +134,10 @@ function main() {
     process.stderr.write(`check:mcp-migration failed:\n${error.message}\n`);
     process.exit(1);
   }
-
   process.stdout.write(
     `check:mcp-migration: OK (mcp serve exit ${serve.status} ${code}; ` +
       `subcommands: ${mcpHelpCommands.join(', ')}; ${mcp.tools.length} proposed tools)\n`,
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main();
-}
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();

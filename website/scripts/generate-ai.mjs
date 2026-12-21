@@ -118,9 +118,7 @@ function workspaceVersion() {
   const text = readTextFatal(path.join(REPO_ROOT, 'Cargo.toml'));
   const section = text.match(/\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/)?.[1] ?? '';
   const version = section.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-  if (!version) {
-    throw new Error('Cargo.toml: [workspace.package] version not found');
-  }
+  if (!version) throw new Error('Cargo.toml: [workspace.package] version not found');
   return version;
 }
 
@@ -130,9 +128,7 @@ function changelogReleases() {
   for (const match of text.matchAll(/^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$/gm)) {
     releases.push({ version: match[1], date: match[2] });
   }
-  if (releases.length === 0) {
-    throw new Error('CHANGELOG.md: no "## [version] - date" release heading found');
-  }
+  if (releases.length === 0) throw new Error('CHANGELOG.md: no "## [version] - date" release heading found');
   return releases;
 }
 
@@ -145,21 +141,15 @@ function readReleaseNotes(version) {
 }
 
 function validateReleases(curated, changelog) {
-  if (curated.schema_version !== 1) {
-    throw new Error('src/data/releases.json: unsupported schema_version');
-  }
+  if (curated.schema_version !== 1) throw new Error('src/data/releases.json: unsupported schema_version');
   if (!Array.isArray(curated.releases) || curated.releases.length === 0) {
     throw new Error('src/data/releases.json: "releases" must be a non-empty array');
   }
   for (const entry of curated.releases) {
     const known = changelog.find((release) => release.version === entry.version);
-    if (!known) {
-      throw new Error(`releases.json: ${entry.version} is not in CHANGELOG.md`);
-    }
+    if (!known) throw new Error(`releases.json: ${entry.version} is not in CHANGELOG.md`);
     if (known.date !== entry.date) {
-      throw new Error(
-        `releases.json: ${entry.version} is dated ${entry.date} but CHANGELOG.md says ${known.date}`,
-      );
+      throw new Error(`releases.json: ${entry.version} is dated ${entry.date} but CHANGELOG.md says ${known.date}`);
     }
     if (entry.tag !== `v${entry.version}`) {
       throw new Error(`releases.json: ${entry.version} tag must be v${entry.version}`);
@@ -167,10 +157,7 @@ function validateReleases(curated, changelog) {
     if (entry.notes_url !== `${REPOSITORY_URL}/releases/tag/v${entry.version}`) {
       throw new Error(`releases.json: ${entry.version} has an unexpected notes_url`);
     }
-    if (
-      entry.release_notes !==
-      `${REPOSITORY_URL}/blob/main/docs/release-notes-v${entry.version}.md`
-    ) {
+    if (entry.release_notes !== `${REPOSITORY_URL}/blob/main/docs/release-notes-v${entry.version}.md`) {
       throw new Error(`releases.json: ${entry.version} has an unexpected release_notes URL`);
     }
     if (!Array.isArray(entry.assets) || entry.assets.length === 0) {
@@ -182,9 +169,7 @@ function validateReleases(curated, changelog) {
     const notes = readReleaseNotes(entry.version);
     for (const asset of entry.assets) {
       if (!notes.includes(asset)) {
-        throw new Error(
-          `releases.json: ${entry.version} asset ${asset} is not mentioned in the release notes`,
-        );
+        throw new Error(`releases.json: ${entry.version} asset ${asset} is not mentioned in the release notes`);
       }
     }
     for (const token of ['deb', 'rpm', 'signatures', 'SBOM']) {
@@ -192,9 +177,7 @@ function validateReleases(curated, changelog) {
         throw new Error(`releases.json: ${entry.version} must record "${token}" as not provided`);
       }
       if (!notes.includes(token)) {
-        throw new Error(
-          `releases.json: ${entry.version} marks "${token}" not provided but the release notes do not`,
-        );
+        throw new Error(`releases.json: ${entry.version} marks "${token}" not provided but the release notes do not`);
       }
     }
   }
@@ -202,9 +185,7 @@ function validateReleases(curated, changelog) {
 
 function renderLlmsTxt({ version, releaseDate, latestRelease }) {
   const pages = englishPageSlugs().map(readPage);
-  const docs = pages.map(
-    (page) => `- [${page.title}](${page.url}): ${DOC_DESCRIPTIONS[page.slug] ?? ''}`.trimEnd(),
-  );
+  const docs = pages.map((page) => `- [${page.title}](${page.url}): ${DOC_DESCRIPTIONS[page.slug] ?? ''}`.trimEnd());
   const lines = [
     '# OpenDumper',
     '',
@@ -260,15 +241,7 @@ function renderLlmsFullTxt() {
     `Pages: ${pages.length} English pages. Japanese pages are available under ${SITE_URL}ja/.`,
   ].join('\n');
   const sections = pages.map((page) =>
-    [
-      '---',
-      '',
-      `# ${page.title}`,
-      '',
-      `Source: ${page.url}`,
-      '',
-      absolutizeLinks(page.body),
-    ].join('\n'),
+    ['---', '', `# ${page.title}`, '', `Source: ${page.url}`, '', absolutizeLinks(page.body)].join('\n'),
   );
   return `${header}\n\n${sections.join('\n\n')}\n`;
 }
@@ -356,7 +329,6 @@ function main() {
   const curated = readJson(path.join(DATA_DIR, 'releases.json'));
   validateReleases(curated, changelog);
   const latestRelease = curated.releases[0];
-
   const outputs = new Map([
     [OUTPUT_FILES.llmsTxt, renderLlmsTxt({ version, releaseDate, latestRelease })],
     [OUTPUT_FILES.llmsFullTxt, renderLlmsFullTxt()],
@@ -371,7 +343,6 @@ function main() {
       `${JSON.stringify(buildReleasesDocument(curated, latestRelease.version), null, 2)}\n`,
     ],
   ]);
-
   for (const [file, content] of outputs) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);

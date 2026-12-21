@@ -65,13 +65,7 @@ const STALE_VERSION_PATTERNS = [
 ];
 
 // A line that explicitly talks about an older release is historical, not stale.
-const HISTORICAL_MARKERS = [
-  /\bhistorical\b/i,
-  /\bolder release\b/i,
-  /\bprevious release\b/i,
-  /過去/,
-  /以前/,
-];
+const HISTORICAL_MARKERS = [/\bhistorical\b/i, /\bolder release\b/i, /\bprevious release\b/i, /過去/, /以前/];
 
 // Categories that can appear in "not provided" statements. aliases are matched
 // case-insensitively against the English and Japanese wording of the pages.
@@ -101,15 +95,9 @@ function normalizeText(text) {
 // Classifies a URL value: site URL, repository URL, another external URL, or
 // invalid (not an absolute http(s) URL).
 export function classifyUrl(value) {
-  if (typeof value !== 'string' || value === '') {
-    return 'invalid';
-  }
-  if (value.startsWith(SITE_URL) || value === SITE_URL.slice(0, -1)) {
-    return 'site';
-  }
-  if (value === REPOSITORY_URL || value.startsWith(`${REPOSITORY_URL}/`)) {
-    return 'repository';
-  }
+  if (typeof value !== 'string' || value === '') return 'invalid';
+  if (value.startsWith(SITE_URL) || value === SITE_URL.slice(0, -1)) return 'site';
+  if (value === REPOSITORY_URL || value.startsWith(`${REPOSITORY_URL}/`)) return 'repository';
   try {
     const url = new URL(value);
     return url.protocol === 'http:' || url.protocol === 'https:' ? 'external' : 'invalid';
@@ -152,16 +140,12 @@ export function validateVersionSet({ cargoVersion, changelogLatest, releasesLate
     'machine/version.json version': versionJsonVersion,
   };
   for (const [label, value] of Object.entries(values)) {
-    if (typeof value !== 'string' || value === '') {
-      errors.push(`${label} is missing`);
-    }
+    if (typeof value !== 'string' || value === '') errors.push(`${label} is missing`);
   }
   const present = Object.entries(values).filter(([, value]) => typeof value === 'string' && value);
   const distinct = new Set(present.map(([, value]) => value));
   if (distinct.size > 1) {
-    errors.push(
-      `version mismatch: ${present.map(([label, value]) => `${label}=${value}`).join(', ')}`,
-    );
+    errors.push(`version mismatch: ${present.map(([label, value]) => `${label}=${value}`).join(', ')}`);
   }
   return errors;
 }
@@ -174,9 +158,7 @@ export function validatePlatform(platformObject, releasePlatform) {
     return ['machine/version.json: platform must be an object'];
   }
   const haystack = String(releasePlatform ?? '').toLowerCase();
-  if (haystack === '') {
-    return ['machine/releases.json: the latest release has no platform'];
-  }
+  if (haystack === '') return ['machine/releases.json: the latest release has no platform'];
   for (const key of ['os', 'architecture']) {
     const value = platformObject[key];
     if (typeof value !== 'string' || value.trim() === '') {
@@ -193,9 +175,7 @@ export function validatePlatform(platformObject, releasePlatform) {
 // Aliases used to find a not_provided entry in the prose of a page.
 export function notProvidedAliases(entry) {
   const normalized = normalizeText(entry);
-  const known = NOT_PROVIDED_VOCABULARY.find(
-    (category) => normalizeText(category.id) === normalized,
-  );
+  const known = NOT_PROVIDED_VOCABULARY.find((category) => normalizeText(category.id) === normalized);
   return known ? known.aliases : [normalized];
 }
 
@@ -215,11 +195,7 @@ export function categoriesInText(text) {
 function notProvidedClause(text) {
   const lines = text.split('\n');
   const clause = [];
-  for (const line of lines) {
-    if (/not provided|not available|提供していません|未提供/i.test(line)) {
-      clause.push(line);
-    }
-  }
+  for (const line of lines) if (/not provided|not available|提供していません|未提供/i.test(line)) clause.push(line);
   return clause.join('\n');
 }
 
@@ -254,13 +230,9 @@ export function validateNotProvided({ entries, downloadPages, releaseNotes }) {
 export function scanStaleVersions({ expectedVersion, files }) {
   const findings = [];
   for (const { file, text } of files) {
-    if (/changelog/i.test(file)) {
-      continue;
-    }
+    if (/changelog/i.test(file)) continue;
     text.split('\n').forEach((line, index) => {
-      if (HISTORICAL_MARKERS.some((marker) => marker.test(line))) {
-        return;
-      }
+      if (HISTORICAL_MARKERS.some((marker) => marker.test(line))) return;
       for (const { kind, pattern } of STALE_VERSION_PATTERNS) {
         pattern.lastIndex = 0;
         for (const match of line.matchAll(pattern)) {
@@ -307,18 +279,14 @@ export function findForbiddenInArtifactText(text, patterns) {
   for (const { label, pattern } of patterns) {
     const haystack = label === 'local username' ? withoutAttribution : text;
     const match = haystack.match(pattern);
-    if (match) {
-      found.push({ label, match: match[0] });
-    }
+    if (match) found.push({ label, match: match[0] });
   }
   return found;
 }
 
 function walk(directory) {
   const files = [];
-  if (!fs.existsSync(directory)) {
-    return files;
-  }
+  if (!fs.existsSync(directory)) return files;
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) {
@@ -345,9 +313,7 @@ function readText(file, label, failures) {
 
 function readJson(file, label, failures) {
   const text = readText(file, label, failures);
-  if (text === null) {
-    return null;
-  }
+  if (text === null) return null;
   try {
     return JSON.parse(text);
   } catch (error) {
@@ -357,11 +323,7 @@ function readJson(file, label, failures) {
 }
 
 function requireKeys(object, label, keys, failures) {
-  for (const key of keys) {
-    if (!(key in object)) {
-      failures.push(`${label}: missing required key "${key}"`);
-    }
-  }
+  for (const key of keys) if (!(key in object)) failures.push(`${label}: missing required key "${key}"`);
 }
 
 // Files the build emits: everything in public/ (copied verbatim) plus one
@@ -369,14 +331,10 @@ function requireKeys(object, label, keys, failures) {
 function buildTargets() {
   const targets = new Set();
   if (fs.existsSync(PUBLIC_DIR)) {
-    for (const file of walk(PUBLIC_DIR)) {
-      targets.add(path.relative(PUBLIC_DIR, file).split(path.sep).join('/'));
-    }
+    for (const file of walk(PUBLIC_DIR)) targets.add(path.relative(PUBLIC_DIR, file).split(path.sep).join('/'));
   }
   for (const page of walk(DOCS_DIR)) {
-    if (!page.endsWith('.md')) {
-      continue;
-    }
+    if (!page.endsWith('.md')) continue;
     const slug = path
       .relative(DOCS_DIR, page)
       .split(path.sep)
@@ -385,9 +343,7 @@ function buildTargets() {
     targets.add(slug === 'index' ? 'index.html' : `${slug}/index.html`);
   }
   if (fs.existsSync(DIST_DIR)) {
-    for (const file of walk(DIST_DIR)) {
-      targets.add(path.relative(DIST_DIR, file).split(path.sep).join('/'));
-    }
+    for (const file of walk(DIST_DIR)) targets.add(path.relative(DIST_DIR, file).split(path.sep).join('/'));
   }
   return targets;
 }
@@ -419,25 +375,15 @@ export function main() {
     try {
       decodeUtf8Fatal(fs.readFileSync(page));
     } catch (error) {
-      failures.push(
-        `${path.relative(WEBSITE_DIR, page)}: invalid UTF-8 (${error.message})`,
-      );
+      failures.push(`${path.relative(WEBSITE_DIR, page)}: invalid UTF-8 (${error.message})`);
     }
   }
-
   const llms = readText(LLMS_TXT, 'llms.txt', failures);
   if (llms !== null) {
     const lines = llms.split('\n');
-    if (!/^# \S/.test(lines[0] ?? '')) {
-      failures.push('llms.txt: the first line must be an H1 ("# OpenDumper")');
-    }
-    if (!lines.some((line) => /^> \S/.test(line))) {
-      failures.push('llms.txt: missing the blockquote one-line summary');
-    }
-    if (!/^## Docs$/m.test(llms)) {
-      failures.push('llms.txt: missing the "## Docs" section');
-    }
-
+    if (!/^# \S/.test(lines[0] ?? '')) failures.push('llms.txt: the first line must be an H1 ("# OpenDumper")');
+    if (!lines.some((line) => /^> \S/.test(line))) failures.push('llms.txt: missing the blockquote one-line summary');
+    if (!/^## Docs$/m.test(llms)) failures.push('llms.txt: missing the "## Docs" section');
     const targets = buildTargets();
     let siteLinks = 0;
     for (const match of llms.matchAll(/\]\(([^)]+)\)/g)) {
@@ -449,28 +395,19 @@ export function main() {
         failures.push(`llms.txt: invalid link ${JSON.stringify(raw)}`);
         continue;
       }
-      if (url.origin !== SITE_ORIGIN) {
-        continue;
-      }
+      if (url.origin !== SITE_ORIGIN) continue;
       siteLinks += 1;
       const result = resolveTarget(url.pathname, targets);
-      if (!result.ok) {
-        failures.push(`llms.txt: ${raw} does not resolve (${result.reason})`);
-      }
+      if (!result.ok) failures.push(`llms.txt: ${raw} does not resolve (${result.reason})`);
     }
-    if (siteLinks === 0) {
-      failures.push('llms.txt: no site links found');
-    }
+    if (siteLinks === 0) failures.push('llms.txt: no site links found');
 
     // No other host may leak into the index: site and repository only.
     for (const url of absoluteUrlsInText(llms)) {
       const kind = classifyUrl(url);
-      if (kind !== 'site' && kind !== 'repository') {
-        failures.push(`llms.txt: unexpected URL ${url} (${kind})`);
-      }
+      if (kind !== 'site' && kind !== 'repository') failures.push(`llms.txt: unexpected URL ${url} (${kind})`);
     }
   }
-
   const full = readText(LLMS_FULL_TXT, 'llms-full.txt', failures);
   if (full !== null) {
     const sourceUrls = full
@@ -483,9 +420,7 @@ export function main() {
       .map((entry) => entry.name.slice(0, -'.md'.length));
     for (const slug of englishPages) {
       const url = slug === 'index' ? SITE_URL : `${SITE_URL}${slug}/`;
-      if (!sourceUrls.includes(url)) {
-        failures.push(`llms-full.txt: missing the English page ${url}`);
-      }
+      if (!sourceUrls.includes(url)) failures.push(`llms-full.txt: missing the English page ${url}`);
     }
     for (const url of sourceUrls) {
       const kind = classifyUrl(url);
@@ -494,25 +429,15 @@ export function main() {
       }
     }
   }
-
   const cli = readJson(MACHINE_FILES['cli.json'], 'machine/cli.json', failures);
-  if (cli) {
-    requireKeys(cli, 'machine/cli.json', ['schema_version', 'cli', 'commands', 'exit_codes'], failures);
-  }
-
+  if (cli) requireKeys(cli, 'machine/cli.json', ['schema_version', 'cli', 'commands', 'exit_codes'], failures);
   const mcp = readJson(MACHINE_FILES['mcp.json'], 'machine/mcp.json', failures);
   if (mcp) {
-    requireKeys(
-      mcp,
-      'machine/mcp.json',
-      ['schema_version', 'implementation_status', 'transport', 'tools'],
-      failures,
-    );
+    requireKeys(mcp, 'machine/mcp.json', ['schema_version', 'implementation_status', 'transport', 'tools'], failures);
     if (mcp.implementation_status !== 'not_implemented') {
       failures.push('machine/mcp.json: implementation_status must stay "not_implemented"');
     }
   }
-
   const version = readJson(MACHINE_FILES['version.json'], 'machine/version.json', failures);
   if (version) {
     requireKeys(
@@ -522,23 +447,13 @@ export function main() {
       failures,
     );
     if (version.website !== SITE_URL) {
-      failures.push(
-        `machine/version.json: website is ${JSON.stringify(version.website)}, expected ${SITE_URL}`,
-      );
+      failures.push(`machine/version.json: website is ${JSON.stringify(version.website)}, expected ${SITE_URL}`);
     }
     failures.push(
-      ...requirePrefix(
-        [{ field: 'website', value: version.website }],
-        SITE_URL,
-        'machine/version.json',
-      ),
+      ...requirePrefix([{ field: 'website', value: version.website }], SITE_URL, 'machine/version.json'),
     );
     failures.push(
-      ...requirePrefix(
-        [{ field: 'repository', value: version.repository }],
-        REPOSITORY_URL,
-        'machine/version.json',
-      ),
+      ...requirePrefix([{ field: 'repository', value: version.repository }], REPOSITORY_URL, 'machine/version.json'),
     );
     if (version.docs && typeof version.docs === 'object') {
       for (const [field, value] of Object.entries(version.docs)) {
@@ -553,13 +468,8 @@ export function main() {
       failures.push('machine/version.json: docs must be an object');
     }
   }
-
   const releases = readJson(MACHINE_FILES['releases.json'], 'machine/releases.json', failures);
-  const curatedReleases = readJson(
-    path.join(DATA_DIR, 'releases.json'),
-    'src/data/releases.json',
-    failures,
-  );
+  const curatedReleases = readJson(path.join(DATA_DIR, 'releases.json'), 'src/data/releases.json', failures);
   const cargoText = readText(path.join(REPO_ROOT, 'Cargo.toml'), 'Cargo.toml', failures);
   const cargoVersion = cargoText === null ? null : workspaceVersionFromCargo(cargoText);
   const changelogText = readText(path.join(REPO_ROOT, 'CHANGELOG.md'), 'CHANGELOG.md', failures);
@@ -627,9 +537,7 @@ export function main() {
       }),
     );
     const latestEntry = Array.isArray(releases.releases) ? releases.releases[0] : null;
-    if (latestEntry) {
-      failures.push(...validatePlatform(version.platform, latestEntry.platform));
-    }
+    if (latestEntry) failures.push(...validatePlatform(version.platform, latestEntry.platform));
   }
 
   // machine/cli.json and machine/mcp.json must be byte-identical copies.
@@ -643,9 +551,7 @@ export function main() {
       continue;
     }
     if (!fs.readFileSync(machinePath).equals(fs.readFileSync(sourceFile))) {
-      failures.push(
-        `machine/${machineFile}: not byte-identical to src/data/${machineFile} (run "pnpm generate:ai")`,
-      );
+      failures.push(`machine/${machineFile}: not byte-identical to src/data/${machineFile} (run "pnpm generate:ai")`);
     }
   }
 
@@ -677,9 +583,7 @@ export function main() {
     return { file: `src/content/docs/${page}`, text: readText(file, `src/content/docs/${page}`, failures) };
   }).filter((page) => page.text !== null);
   if (cargoVersion) {
-    failures.push(
-      ...formatStaleVersion(scanStaleVersions({ expectedVersion: cargoVersion, files: currentPages })),
-    );
+    failures.push(...formatStaleVersion(scanStaleVersions({ expectedVersion: cargoVersion, files: currentPages })));
   }
 
   // Forbidden content in every published artifact.
@@ -695,19 +599,13 @@ export function main() {
       failures.push(`${file}: contains a ${label}: ${JSON.stringify(match)}`);
     }
   }
-
   if (failures.length > 0) {
-    process.stderr.write(
-      `check:ai failed:\n${failures.map((failure) => `  - ${failure}`).join('\n')}\n`,
-    );
+    process.stderr.write(`check:ai failed:\n${failures.map((failure) => `  - ${failure}`).join('\n')}\n`);
     process.exit(1);
   }
-
   process.stdout.write(
     'check:ai: OK (UTF-8, llms.txt structure and links, llms-full.txt pages and source URLs, 4 machine JSON documents, version/platform consistency, release data, not_provided coverage, current-release versions)\n',
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
-}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

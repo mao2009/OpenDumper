@@ -26,10 +26,7 @@ test('root help is parsed into about, usage, commands and options', () => {
   assert.ok(parsed.commands.some((command) => command.name === 'dump'));
   assert.ok(parsed.commands.some((command) => command.name === 'help'));
   assert.equal(parsed.options.length, 3);
-  assert.deepEqual(
-    parsed.options.map((option) => option.flags),
-    ['--json', '-h, --help', '-V, --version'],
-  );
+  assert.deepEqual(parsed.options.map((option) => option.flags), ['--json', '-h, --help', '-V, --version']);
 });
 
 test('dump help parses possible values with their descriptions', () => {
@@ -37,10 +34,7 @@ test('dump help parses possible values with their descriptions', () => {
   const format = parsed.options.find((option) => option.flags === '--format');
   assert.ok(format, '--format option is missing');
   assert.equal(format.default, 'bin-toc');
-  assert.deepEqual(
-    format.possible_values.map((value) => value.name),
-    ['bin-toc', 'bin-cue', 'chd'],
-  );
+  assert.deepEqual(format.possible_values.map((value) => value.name), ['bin-toc', 'bin-cue', 'chd']);
   assert.equal(
     format.possible_values.find((value) => value.name === 'chd').description,
     'MAME Compressed Hunks of Data',
@@ -84,10 +78,7 @@ test('wrapped Possible values lines continue the value description', () => {
     format.possible_values.find((value) => value.name === 'chd').description,
     'MAME Compressed Hunks of Data',
   );
-  assert.equal(
-    format.description,
-    'Image format to write (bin-toc, bin-cue; chd is not implemented)',
-  );
+  assert.equal(format.description, 'Image format to write (bin-toc, bin-cue; chd is not implemented)');
 });
 
 test('hidden commands and aliases are rejected until the generator supports them', () => {

@@ -13,9 +13,7 @@ function run(command, args, options = {}) {
     maxBuffer: 16 * 1024 * 1024,
     ...options,
   });
-  if (result.error) {
-    throw new Error(`failed to run ${command}: ${result.error.message}`);
-  }
+  if (result.error) throw new Error(`failed to run ${command}: ${result.error.message}`);
   return result;
 }
 
@@ -38,9 +36,7 @@ function runCli(binary, args) {
     env: { ...process.env, COLUMNS },
   });
   if (result.status !== 0) {
-    throw new Error(
-      `${path.basename(binary)} ${args.join(' ')} failed (${result.status})\n${result.stderr}`,
-    );
+    throw new Error(`${path.basename(binary)} ${args.join(' ')} failed (${result.status})\n${result.stderr}`);
   }
   return result.stdout;
 }
@@ -48,17 +44,13 @@ function runCli(binary, args) {
 export function cliVersion(binary) {
   const output = runCli(binary, ['--version']).trim();
   const match = output.match(/^opendumper (\S+)$/);
-  if (!match) {
-    throw new Error(`unexpected --version output: ${JSON.stringify(output)}`);
-  }
+  if (!match) throw new Error(`unexpected --version output: ${JSON.stringify(output)}`);
   return match[1];
 }
 
 function splitHead(head) {
   const match = head.match(/^(\S.*?) {2,}(\S.*)$/);
-  if (match) {
-    return { name: match[1].trim(), inline: match[2].trim() };
-  }
+  if (match) return { name: match[1].trim(), inline: match[2].trim() };
   return { name: head.trim(), inline: '' };
 }
 
@@ -68,25 +60,17 @@ function parseEntries(lines, isEntry) {
   for (const raw of lines) {
     const line = raw.replace(/\s+$/, '');
     if (line === '') {
-      if (current) {
-        current.lines.push('');
-      }
+      if (current) current.lines.push('');
       continue;
     }
     if (isEntry(line)) {
-      if (current) {
-        entries.push(current);
-      }
+      if (current) entries.push(current);
       current = { head: line.trim(), lines: [] };
       continue;
     }
-    if (current) {
-      current.lines.push(line.trim());
-    }
+    if (current) current.lines.push(line.trim());
   }
-  if (current) {
-    entries.push(current);
-  }
+  if (current) entries.push(current);
   return entries;
 }
 
@@ -111,9 +95,7 @@ function parseDescription(rawLines) {
     }
     const possibleMatch = trimmed.match(/^\[possible values: (.*)\]$/);
     if (possibleMatch) {
-      for (const value of possibleMatch[1].split(',')) {
-        possibleValues.push({ name: value.trim(), description: '' });
-      }
+      for (const value of possibleMatch[1].split(',')) possibleValues.push({ name: value.trim(), description: '' });
       inPossibleValues = false;
       continue;
     }
@@ -151,9 +133,7 @@ function parseDescription(rawLines) {
 
 function splitFlags(name) {
   const match = name.match(/^(.*?)\s*<([^>]+)>$/);
-  if (match) {
-    return { flags: match[1].trim(), valueName: match[2] };
-  }
+  if (match) return { flags: match[1].trim(), valueName: match[2] };
   return { flags: name, valueName: null };
 }
 
@@ -172,15 +152,9 @@ function sectionHeader(help, name) {
  * section that the raw help announces must have produced parsed entries.
  */
 function assertHelpStructure({ help, about, usage, commands, declaredCommands, argumentsList, options }) {
-  if (!sectionHeader(help, 'Usage')) {
-    throw new Error('help output has no "Usage:" section');
-  }
-  if (!usage) {
-    throw new Error('help output has an empty usage line');
-  }
-  if (!about) {
-    throw new Error('help output has an empty about/description');
-  }
+  if (!sectionHeader(help, 'Usage')) throw new Error('help output has no "Usage:" section');
+  if (!usage) throw new Error('help output has an empty usage line');
+  if (!about) throw new Error('help output has an empty about/description');
   if ((sectionHeader(help, 'Options') || sectionHeader(help, 'Flags')) && options.length === 0) {
     throw new Error('help output announces an Options/Flags section but no option was parsed');
   }
@@ -192,9 +166,7 @@ function assertHelpStructure({ help, about, usage, commands, declaredCommands, a
   }
   const parsedNames = new Set(commands.map((command) => command.name));
   const missing = declaredCommands.filter((name) => !parsedNames.has(name));
-  if (missing.length > 0) {
-    throw new Error(`help output lists unparsed subcommands: ${missing.join(', ')}`);
-  }
+  if (missing.length > 0) throw new Error(`help output lists unparsed subcommands: ${missing.join(', ')}`);
 }
 
 /**
@@ -223,9 +195,7 @@ export function parseHelp(help) {
     const header = line.match(/^(Usage|Commands|Arguments|Options):(.*)$/);
     if (header) {
       current = header[1].toLowerCase();
-      if (header[2].trim() !== '') {
-        sections[current].push(header[2].trim());
-      }
+      if (header[2].trim() !== '') sections[current].push(header[2].trim());
       continue;
     }
     if (current) {
@@ -234,18 +204,15 @@ export function parseHelp(help) {
       sections.about.push(line);
     }
   }
-
   const about = sections.about
     .map((line) => line.trim())
     .filter(Boolean)
     .join(' ');
-
   const commands = parseEntries(sections.commands, looksLikeCommand).map((entry) => {
     const { name, inline } = splitHead(entry.head);
     const extra = entry.lines.filter(Boolean).join(' ');
     return { name, about: [inline, extra].filter(Boolean).join(' ') };
   });
-
   const argumentsList = parseEntries(sections.arguments, looksLikeArgument).map((entry) => {
     const { name, inline } = splitHead(entry.head);
     const parsed = parseDescription([inline, ...entry.lines]);
@@ -261,7 +228,6 @@ export function parseHelp(help) {
       possible_values: parsed.possibleValues,
     };
   });
-
   const options = parseEntries(sections.options, looksLikeOption).map((entry) => {
     const { name, inline } = splitHead(entry.head);
     const parsed = parseDescription([inline, ...entry.lines]);
@@ -274,11 +240,9 @@ export function parseHelp(help) {
       possible_values: parsed.possibleValues,
     };
   });
-
   const declaredCommands = sections.commands
     .filter((line) => looksLikeCommand(line))
     .map((line) => splitHead(line.trim()).name);
-
   assertHelpStructure({
     help,
     about,
@@ -288,7 +252,6 @@ export function parseHelp(help) {
     argumentsList,
     options,
   });
-
   return {
     about,
     usage: sections.usage.map((line) => line.trim()).filter(Boolean).join(' '),
@@ -307,7 +270,6 @@ export function parseHelp(help) {
 export function collectCliData({ binary }) {
   const version = cliVersion(binary);
   const commands = [];
-
   const visit = (commandPath) => {
     const help = runCli(binary, [...commandPath.slice(1), '--help']);
     const parsed = parseHelp(help);
@@ -322,13 +284,9 @@ export function collectCliData({ binary }) {
       subcommands,
       help,
     });
-    for (const subcommand of subcommands) {
-      visit([...commandPath, subcommand.name]);
-    }
+    for (const subcommand of subcommands) visit([...commandPath, subcommand.name]);
   };
-
   visit(['opendumper']);
-
   return {
     schema_version: 1,
     generator: {

@@ -62,21 +62,12 @@ function numberOption(flag, value, { min = 0 } = {}) {
 }
 
 export function parseArgs(argv) {
-  const options = {
-    base: DEFAULT_BASE,
-    timeout: 15000,
-    retries: 2,
-    maxRequests: 100,
-    delay: 1000,
-    help: false,
-  };
+  const options = {base: DEFAULT_BASE, timeout: 15000, retries: 2, maxRequests: 100, delay: 1000, help: false};
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     const [flag, inline] = arg.split('=');
     const take = () => {
-      if (inline !== undefined) {
-        return inline;
-      }
+      if (inline !== undefined) return inline;
       index += 1;
       return argv[index];
     };
@@ -155,9 +146,7 @@ export function contentTypeMatches(kind, contentType) {
 
 // A redirect is only acceptable within the same host and under the base path.
 export function classifyRedirect(location, requestUrl, base) {
-  if (!location) {
-    return { allowed: false, reason: 'redirect without a Location header' };
-  }
+  if (!location) return { allowed: false, reason: 'redirect without a Location header' };
   let target;
   try {
     target = new URL(location, requestUrl);
@@ -165,9 +154,7 @@ export function classifyRedirect(location, requestUrl, base) {
     return { allowed: false, reason: `invalid Location ${JSON.stringify(location)}` };
   }
   const baseUrl = new URL(base);
-  if (target.host !== baseUrl.host) {
-    return { allowed: false, reason: `cross-host redirect to ${target.href}` };
-  }
+  if (target.host !== baseUrl.host) return { allowed: false, reason: `cross-host redirect to ${target.href}` };
   if (!target.pathname.startsWith(baseUrl.pathname)) {
     return {
       allowed: false,
@@ -180,9 +167,7 @@ export function classifyRedirect(location, requestUrl, base) {
 export function validateJsonDocument(name, document, { base, cargoVersion }) {
   const errors = [];
   for (const key of REQUIRED_JSON_KEYS[name] ?? []) {
-    if (!(key in document)) {
-      errors.push(`${name}.json: missing required key ${JSON.stringify(key)}`);
-    }
+    if (!(key in document)) errors.push(`${name}.json: missing required key ${JSON.stringify(key)}`);
   }
   if (name === 'mcp' && document.implementation_status !== 'not_implemented') {
     errors.push('mcp.json: implementation_status must still be "not_implemented"');
@@ -225,9 +210,7 @@ async function fetchWithRetries(url, options, state) {
       return response;
     } catch (error) {
       lastError = error;
-      if (attempt < options.retries) {
-        await sleep(options.delay);
-      }
+      if (attempt < options.retries) await sleep(options.delay);
     }
   }
   throw lastError;
@@ -238,19 +221,13 @@ async function validateResponse(entry, response, context) {
   const body = await response.text();
   const problems = [];
   if (entry.kind === 'missing') {
-    if (response.status !== 404) {
-      problems.push(`expected 404, got ${response.status}`);
-    }
+    if (response.status !== 404) problems.push(`expected 404, got ${response.status}`);
   } else {
-    if (response.status !== 200) {
-      problems.push(`expected 200, got ${response.status}`);
-    }
+    if (response.status !== 200) problems.push(`expected 200, got ${response.status}`);
     if (!contentTypeMatches(entry.kind, contentType)) {
       problems.push(`unexpected content-type ${JSON.stringify(contentType)}`);
     }
-    if (body.trim() === '') {
-      problems.push('empty body');
-    }
+    if (body.trim() === '') problems.push('empty body');
     if (entry.kind === 'json' && response.status === 200) {
       try {
         const document = JSON.parse(body);
@@ -326,9 +303,7 @@ export async function checkPublished(options) {
   const results = [];
   let first = true;
   for (const entry of requestPaths()) {
-    if (!first && options.delay > 0) {
-      await sleep(options.delay);
-    }
+    if (!first && options.delay > 0) await sleep(options.delay);
     first = false;
     results.push(await checkEntry(entry, options, state, expectedVersion));
   }
@@ -356,9 +331,7 @@ function main() {
         const notes = result.notes.length > 0 ? ` (${result.notes.join('; ')})` : '';
         process.stdout.write(`${prefix} ${String(result.status).padEnd(3)} ${result.label}${notes}\n`);
         if (!result.ok && !result.skipped) {
-          for (const problem of result.problems) {
-            process.stdout.write(`       - ${problem}\n`);
-          }
+          for (const problem of result.problems) process.stdout.write(`       - ${problem}\n`);
         } else if (result.skipped) {
           process.stdout.write(`       - ${result.problems.join('; ')}\n`);
         }
@@ -374,9 +347,7 @@ function main() {
       process.stdout.write(
         `\ncheck:published: ${verified.length} verified, ${skipped.length} skipped (not verified), ${failed.length} failed, ${requests} requests against ${options.base}\n`,
       );
-      if (failed.length > 0) {
-        process.exit(1);
-      }
+      if (failed.length > 0) process.exit(1);
     },
     (error) => {
       process.stderr.write(`check:published: ${error.message}\n`);
@@ -385,6 +356,4 @@ function main() {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
-}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

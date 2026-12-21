@@ -48,9 +48,7 @@ function descendantsOf(commandPath, commandPaths) {
 export function validateProbeCoverage({ commandPaths, statuses, knownUnimplemented, probes }) {
   const problems = [];
   for (const [commandPath, entry] of Object.entries(statuses)) {
-    if (entry.status !== 'not_implemented') {
-      continue;
-    }
+    if (entry.status !== 'not_implemented') continue;
     const descendants = descendantsOf(commandPath, commandPaths);
     if (descendants.length > 0) {
       for (const descendant of descendants) {
@@ -69,9 +67,7 @@ export function validateProbeCoverage({ commandPaths, statuses, knownUnimplement
       continue;
     }
     if (!args.includes(variant.option)) {
-      problems.push(
-        `probe for ${variant.command} does not exercise ${variant.option} (known-unimplemented variant)`,
-      );
+      problems.push(`probe for ${variant.command} does not exercise ${variant.option} (known-unimplemented variant)`);
     }
     if (variant.value !== null && !args.includes(variant.value)) {
       problems.push(
@@ -80,9 +76,7 @@ export function validateProbeCoverage({ commandPaths, statuses, knownUnimplement
     }
   }
   for (const commandPath of Object.keys(probes)) {
-    if (!commandPaths.has(commandPath)) {
-      problems.push(`probe for unknown command ${commandPath}; the CLI changed`);
-    }
+    if (!commandPaths.has(commandPath)) problems.push(`probe for unknown command ${commandPath}; the CLI changed`);
   }
   if (problems.length > 0) {
     throw new Error(
@@ -102,9 +96,7 @@ function run(binary, args) {
   });
   if (result.error) {
     const reason = result.error.code === 'ETIMEDOUT' ? 'timed out' : result.error.message;
-    throw new Error(
-      `${binary} ${args.join(' ')} ${reason}; the status map or the CLI changed and must be reviewed`,
-    );
+    throw new Error(`${binary} ${args.join(' ')} ${reason}; the status map or the CLI changed and must be reviewed`);
   }
   return result;
 }
@@ -113,9 +105,7 @@ function parseError(result, command) {
   try {
     return JSON.parse(result.stdout)?.error ?? null;
   } catch {
-    throw new Error(
-      `${command} did not return a JSON document (exit ${result.status}): ${result.stdout}`,
-    );
+    throw new Error(`${command} did not return a JSON document (exit ${result.status}): ${result.stdout}`);
   }
 }
 
@@ -143,9 +133,7 @@ function probeImplemented(binary, commandPath) {
   const command = commandPath.split(' ').slice(1);
   const result = run(binary, ['--json', ...command]);
   if (result.status !== 0) {
-    throw new Error(
-      `${commandPath} exited ${result.status}, expected 0: ${result.stderr || result.stdout}`,
-    );
+    throw new Error(`${commandPath} exited ${result.status}, expected 0: ${result.stderr || result.stdout}`);
   }
   let document;
   try {
@@ -180,20 +168,16 @@ function main() {
     process.stderr.write(`check:cli-status failed:\n${error.message}\n`);
     process.exit(1);
   }
-
   const results = [];
   try {
     for (const [commandPath, args] of Object.entries(PROBES)) {
       results.push(probeNotImplemented(CLI_BINARY, commandPath, args));
     }
-    for (const commandPath of IMPLEMENTED_LEAVES) {
-      results.push(probeImplemented(CLI_BINARY, commandPath));
-    }
+    for (const commandPath of IMPLEMENTED_LEAVES) results.push(probeImplemented(CLI_BINARY, commandPath));
   } catch (error) {
     process.stderr.write(`check:cli-status failed:\n${error.message}\n`);
     process.exit(1);
   }
-
   process.stdout.write(
     `check:cli-status: OK (${results.length} probes)\n` +
       results
@@ -207,6 +191,4 @@ function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main();
-}
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();

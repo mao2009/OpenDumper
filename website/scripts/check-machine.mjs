@@ -47,9 +47,7 @@ export function findForbidden(text, patterns) {
   const found = [];
   for (const { label, pattern } of patterns) {
     const match = text.match(pattern);
-    if (match) {
-      found.push({ label, match: match[0] });
-    }
+    if (match) found.push({ label, match: match[0] });
   }
   return found;
 }
@@ -65,22 +63,15 @@ function readJson(file, label, failures) {
 }
 
 function requireKeys(object, label, keys, failures) {
-  for (const key of keys) {
-    if (!(key in object)) {
-      failures.push(`${label}: missing required key "${key}"`);
-    }
-  }
+  for (const key of keys) if (!(key in object)) failures.push(`${label}: missing required key "${key}"`);
 }
 
 export function main() {
   const failures = [];
-
   const cli = readJson(GENERATED_FILES.cli, 'cli.json', failures);
   if (cli) {
     requireKeys(cli, 'cli.json', ['schema_version', 'generator', 'cli', 'commands', 'exit_codes'], failures);
-    if (cli.schema_version !== 1) {
-      failures.push(`cli.json: schema_version is ${cli.schema_version}, expected 1`);
-    }
+    if (cli.schema_version !== 1) failures.push(`cli.json: schema_version is ${cli.schema_version}, expected 1`);
     if (!Array.isArray(cli.commands) || cli.commands.length === 0) {
       failures.push('cli.json: "commands" must be a non-empty array');
     } else {
@@ -97,15 +88,11 @@ export function main() {
           failures.push(`${label}: "path" must be a non-empty array`);
         } else {
           const key = command.path.join(' ');
-          if (commandPaths.has(key)) {
-            failures.push(`${label}: duplicate command path`);
-          }
+          if (commandPaths.has(key)) failures.push(`${label}: duplicate command path`);
           commandPaths.add(key);
         }
         for (const field of ['arguments', 'options', 'subcommands']) {
-          if (!Array.isArray(command[field])) {
-            failures.push(`${label}: "${field}" must be an array`);
-          }
+          if (!Array.isArray(command[field])) failures.push(`${label}: "${field}" must be an array`);
         }
         if (typeof command.help !== 'string' || command.help.trim() === '') {
           failures.push(`${label}: "help" must be non-empty raw help text`);
@@ -117,9 +104,7 @@ export function main() {
       failures.push('cli.json: "exit_codes.codes" must be a non-empty array');
     } else {
       for (const entry of cli.exit_codes.codes) {
-        if (typeof entry.code !== 'number') {
-          failures.push('cli.json: exit code entry has a non-numeric code');
-        }
+        if (typeof entry.code !== 'number') failures.push('cli.json: exit code entry has a non-numeric code');
         if (typeof entry.meaning !== 'string' || entry.meaning.trim() === '') {
           failures.push(`cli.json: exit code ${entry.code} has no meaning`);
         }
@@ -129,31 +114,19 @@ export function main() {
       }
     }
   }
-
   const mcp = readJson(GENERATED_FILES.mcp, 'mcp.json', failures);
   if (mcp) {
     requireKeys(
       mcp,
       'mcp.json',
-      [
-        'schema_version',
-        'implementation_status',
-        'transport',
-        'tools',
-        'security_constraints',
-        'error_vocabulary',
-      ],
+      ['schema_version', 'implementation_status', 'transport', 'tools', 'security_constraints', 'error_vocabulary'],
       failures,
     );
-    if (mcp.schema_version !== 1) {
-      failures.push(`mcp.json: schema_version is ${mcp.schema_version}, expected 1`);
-    }
+    if (mcp.schema_version !== 1) failures.push(`mcp.json: schema_version is ${mcp.schema_version}, expected 1`);
     if (mcp.implementation_status !== 'not_implemented') {
       failures.push('mcp.json: implementation_status must be "not_implemented"');
     }
-    if (mcp.transport !== 'stdio (proposed)') {
-      failures.push('mcp.json: transport must be "stdio (proposed)"');
-    }
+    if (mcp.transport !== 'stdio (proposed)') failures.push('mcp.json: transport must be "stdio (proposed)"');
     if (!mcp.mcp_serve || typeof mcp.mcp_serve.exit_code !== 'number' || !mcp.mcp_serve.error) {
       failures.push('mcp.json: mcp_serve must record the command exit code and error');
     }
@@ -169,9 +142,7 @@ export function main() {
         if (tool.availability !== 'proposed') {
           failures.push(`mcp.json: tool ${tool.name} must have availability "proposed"`);
         }
-        if (tool.schema !== null) {
-          failures.push(`mcp.json: tool ${tool.name} must not invent a schema`);
-        }
+        if (tool.schema !== null) failures.push(`mcp.json: tool ${tool.name} must not invent a schema`);
       }
     }
     if (!Array.isArray(mcp.security_constraints) || mcp.security_constraints.length === 0) {
@@ -186,7 +157,6 @@ export function main() {
       failures.push('mcp.json: "error_vocabulary" must be a non-empty design vocabulary');
     }
   }
-
   const statuses = readJson(CLI_STATUS_FILE, 'cli-status.json', failures);
   if (statuses) {
     requireKeys(statuses, 'cli-status.json', ['schema_version', 'statuses'], failures);
@@ -195,9 +165,7 @@ export function main() {
     }
     const allowed = new Set(['implemented', 'partial', 'not_implemented']);
     const entries = Object.entries(statuses.statuses ?? {});
-    if (entries.length === 0) {
-      failures.push('cli-status.json: "statuses" must not be empty');
-    }
+    if (entries.length === 0) failures.push('cli-status.json: "statuses" must not be empty');
     for (const [commandPath, entry] of entries) {
       if (!allowed.has(entry.status)) {
         failures.push(`cli-status.json: ${commandPath} has invalid status ${JSON.stringify(entry.status)}`);
@@ -211,34 +179,23 @@ export function main() {
       const stale = entries
         .map(([commandPath]) => commandPath)
         .filter((commandPath) => !cli.commandPaths.has(commandPath));
-      if (missing.length > 0) {
-        failures.push(`cli-status.json: missing status for ${missing.join(', ')}`);
-      }
-      if (stale.length > 0) {
-        failures.push(`cli-status.json: stale status for ${stale.join(', ')}`);
-      }
+      if (missing.length > 0) failures.push(`cli-status.json: missing status for ${missing.join(', ')}`);
+      if (stale.length > 0) failures.push(`cli-status.json: stale status for ${stale.join(', ')}`);
     }
   }
-
   const files = [GENERATED_FILES.cli, GENERATED_FILES.mcp, CLI_STATUS_FILE];
   const text = files.map((file) => decodeUtf8Fatal(fs.readFileSync(file))).join('\n');
   const patterns = forbiddenPatterns(os.userInfo().username);
   for (const { label, match } of findForbidden(text, patterns)) {
     failures.push(`generated data contains a ${label}: ${JSON.stringify(match)}`);
   }
-
   if (failures.length > 0) {
-    process.stderr.write(
-      `check:machine failed:\n${failures.map((failure) => `  - ${failure}`).join('\n')}\n`,
-    );
+    process.stderr.write(`check:machine failed:\n${failures.map((failure) => `  - ${failure}`).join('\n')}\n`);
     process.exit(1);
   }
-
   process.stdout.write(
     `check:machine: OK (3 files, ${cli.commands.length} command entries, ${mcp.tools.length} proposed MCP tools)\n`,
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
-}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

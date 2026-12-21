@@ -52,7 +52,6 @@ test('parseArgs applies defaults and reads every flag', () => {
   assert.equal(defaults.retries, 2);
   assert.equal(defaults.maxRequests, 100);
   assert.equal(defaults.delay, 1000);
-
   const options = parseArgs([
     '--base',
     'https://example.com/site',
@@ -118,10 +117,7 @@ test('JSON documents are validated for keys, version and MCP status', () => {
     status: {},
   };
   assert.deepEqual(validateJsonDocument('version', version, options), []);
-  assert.match(
-    validateJsonDocument('version', { ...version, version: '9.9.9' }, options)[0],
-    /Cargo\.toml/,
-  );
+  assert.match(validateJsonDocument('version', { ...version, version: '9.9.9' }, options)[0], /Cargo\.toml/);
   assert.match(
     validateJsonDocument('version', { ...version, website: 'https://example.com/' }, options)[0],
     /website/,
@@ -134,8 +130,5 @@ test('JSON documents are validated for keys, version and MCP status', () => {
     )[0],
     /not_implemented/,
   );
-  assert.match(
-    validateJsonDocument('cli', { schema_version: 1 }, options)[0],
-    /missing required key/,
-  );
+  assert.match(validateJsonDocument('cli', { schema_version: 1 }, options)[0], /missing required key/);
 });

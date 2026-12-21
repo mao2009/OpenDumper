@@ -43,9 +43,7 @@ function pageHeader(labels) {
 
 function statusLabel(locale, status) {
   const label = STATUS_LABELS[locale][status];
-  if (!label) {
-    throw new Error(`unknown implementation status: ${status}`);
-  }
+  if (!label) throw new Error(`unknown implementation status: ${status}`);
   return label;
 }
 
@@ -54,9 +52,7 @@ function renderCommandSection(command, status, knownUnimplemented, labels, local
   const unimplementedOptions = new Set();
   const unimplementedValues = new Set();
   for (const variant of knownUnimplemented) {
-    if (variant.command !== command.path.join(' ')) {
-      continue;
-    }
+    if (variant.command !== command.path.join(' ')) continue;
     if (variant.value === null) {
       unimplementedOptions.add(variant.option);
     } else {
@@ -65,9 +61,7 @@ function renderCommandSection(command, status, knownUnimplemented, labels, local
   }
   const marker = ' ⚠️';
   lines.push(`### ${code(command.path.join(' '))}`, '');
-  if (command.about) {
-    lines.push(command.about, '');
-  }
+  if (command.about) lines.push(command.about, '');
   lines.push(
     `**${labels.status}:** ${statusLabel(locale, status.status)} (${code(status.status)})`,
     '',
@@ -80,15 +74,11 @@ function renderCommandSection(command, status, knownUnimplemented, labels, local
     '```',
     '',
   );
-
   lines.push(`**${labels.arguments}**`, '');
   if (command.arguments.length === 0) {
     lines.push(labels.none, '');
   } else {
-    lines.push(
-      `| ${labels.argument} | ${labels.descriptionColumn} | ${labels.default} |`,
-      '| --- | --- | --- |',
-    );
+    lines.push(`| ${labels.argument} | ${labels.descriptionColumn} | ${labels.default} |`, '| --- | --- | --- |');
     for (const argument of command.arguments) {
       lines.push(
         `| ${code(argument.raw)} | ${cell(argument.description)} | ${argument.default === null ? '-' : code(argument.default)} |`,
@@ -96,7 +86,6 @@ function renderCommandSection(command, status, knownUnimplemented, labels, local
     }
     lines.push('');
   }
-
   lines.push(`**${labels.options}**`, '');
   if (command.options.length === 0) {
     lines.push(labels.none, '');
@@ -131,39 +120,26 @@ function renderCommandSection(command, status, knownUnimplemented, labels, local
         return `${code(flags)}=${code(value)}`;
       }),
     ];
-    if (marked.length > 0) {
-      lines.push(`> ⚠️ ${labels.notImplemented}: ${marked.join(', ')}`, '');
-    }
+    if (marked.length > 0) lines.push(`> ⚠️ ${labels.notImplemented}: ${marked.join(', ')}`, '');
   }
-
   lines.push(`**${labels.subcommands}**`, '');
   if (command.subcommands.length === 0) {
     lines.push(labels.none, '');
   } else {
     for (const subcommand of command.subcommands) {
-      lines.push(
-        `- ${code(subcommand.name)}${subcommand.about ? `: ${subcommand.about}` : ''}`,
-      );
+      lines.push(`- ${code(subcommand.name)}${subcommand.about ? `: ${subcommand.about}` : ''}`);
     }
     lines.push('');
   }
-
   lines.push(...details(labels.rawHelp, command.help));
   return lines;
 }
 
 export function renderCliPage({ cli, statuses, knownUnimplemented = [], locale }) {
   const labels = CLI_LABELS[locale];
-  if (!labels) {
-    throw new Error(`unknown locale: ${locale}`);
-  }
-  const lines = [
-    ...frontmatter({ title: labels.title, description: labels.description }),
-    ...pageHeader(labels),
-  ];
-  if (labels.helpLanguageNote) {
-    lines.push(`> ${labels.helpLanguageNote}`, '');
-  }
+  if (!labels) throw new Error(`unknown locale: ${locale}`);
+  const lines = [...frontmatter({ title: labels.title, description: labels.description }), ...pageHeader(labels)];
+  if (labels.helpLanguageNote) lines.push(`> ${labels.helpLanguageNote}`, '');
   lines.push(
     `**${labels.command}:** ${code(cli.cli.name)}  `,
     `**${labels.version}:** ${code(cli.cli.version)}`,
@@ -178,28 +154,18 @@ export function renderCliPage({ cli, statuses, knownUnimplemented = [], locale }
   for (const command of cli.commands) {
     const key = command.path.join(' ');
     const status = statuses[key];
-    if (!status) {
-      throw new Error(`no implementation status for command: ${key}`);
-    }
+    if (!status) throw new Error(`no implementation status for command: ${key}`);
     lines.push(
       `| ${code(key)} | ${statusLabel(locale, status.status)} (${code(status.status)}) | ${cell(status.evidence)} |`,
     );
   }
   lines.push('');
-
   lines.push(`## ${labels.commands}`, '');
   for (const command of cli.commands) {
     lines.push(
-      ...renderCommandSection(
-        command,
-        statuses[command.path.join(' ')],
-        knownUnimplemented,
-        labels,
-        locale,
-      ),
+      ...renderCommandSection(command, statuses[command.path.join(' ')], knownUnimplemented, labels, locale),
     );
   }
-
   lines.push(
     `## ${labels.exitCodes}`,
     '',
@@ -214,15 +180,12 @@ export function renderCliPage({ cli, statuses, knownUnimplemented = [], locale }
     );
   }
   lines.push('');
-
   return lines.join('\n');
 }
 
 export function renderMcpPage({ mcp, locale }) {
   const labels = MCP_LABELS[locale];
-  if (!labels) {
-    throw new Error(`unknown locale: ${locale}`);
-  }
+  if (!labels) throw new Error(`unknown locale: ${locale}`);
   const lines = [
     ...frontmatter({ title: labels.title, description: labels.description }),
     ...pageHeader(labels),
@@ -239,17 +202,11 @@ export function renderMcpPage({ mcp, locale }) {
       mcp.mcp_serve.error.code,
     )}, ${labels.exitCode} ${mcp.mcp_serve.exit_code} (${mcp.mcp_serve.error.message})`,
   ];
-  if (mcp.status_note) {
-    lines.push(`- **${labels.docsStatus}:** ${mcp.status_note}`);
-  }
+  if (mcp.status_note) lines.push(`- **${labels.docsStatus}:** ${mcp.status_note}`);
   lines.push('');
-
   lines.push(`## ${labels.transportNotes}`, '');
-  for (const note of mcp.transport_notes) {
-    lines.push(`- ${note}`);
-  }
+  for (const note of mcp.transport_notes) lines.push(`- ${note}`);
   lines.push('');
-
   lines.push(
     `## ${labels.tools}`,
     '',
@@ -264,13 +221,9 @@ export function renderMcpPage({ mcp, locale }) {
     );
   }
   lines.push('', labels.sourceNote, '');
-
   lines.push(`## ${labels.security}`, '');
-  for (const constraint of mcp.security_constraints) {
-    lines.push(`${constraint.id}. ${constraint.text}`);
-  }
+  for (const constraint of mcp.security_constraints) lines.push(`${constraint.id}. ${constraint.text}`);
   lines.push('');
-
   lines.push(
     `## ${labels.errorVocabulary}`,
     '',
@@ -287,6 +240,5 @@ export function renderMcpPage({ mcp, locale }) {
     lines.push(`| ${code(entry.code)} | ${cell(entry.situation)} | ${exit} |`);
   }
   lines.push('');
-
   return lines.join('\n');
 }

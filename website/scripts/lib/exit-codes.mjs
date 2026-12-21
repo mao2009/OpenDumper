@@ -15,63 +15,40 @@ const TABLE_ROW_PATTERN = /^\|\s*(\d+)\s*\|\s*(.+?)\s*\|$/;
 
 function sectionBody(text, heading) {
   const start = text.indexOf(heading);
-  if (start < 0) {
-    throw new Error(`section not found in docs/cli.md: ${heading}`);
-  }
+  if (start < 0) throw new Error(`section not found in docs/cli.md: ${heading}`);
   const rest = text.slice(start + heading.length);
   const next = rest.search(/^## /m);
   return next < 0 ? rest : rest.slice(0, next);
 }
 
 export function readExitCodeContract(repoRoot) {
-  const commandsSource = fs.readFileSync(
-    path.join(repoRoot, 'crates/opendumper-cli/src/commands.rs'),
-    'utf8',
-  );
+  const commandsSource = fs.readFileSync(path.join(repoRoot, 'crates/opendumper-cli/src/commands.rs'), 'utf8');
   const cliDoc = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
-
   const constants = [];
   for (const match of commandsSource.matchAll(CONSTANT_PATTERN)) {
     constants.push({ name: match[1], value: Number(match[2]) });
   }
-  if (constants.length === 0) {
-    throw new Error('no EXIT_* constants found in crates/opendumper-cli/src/commands.rs');
-  }
+  if (constants.length === 0) throw new Error('no EXIT_* constants found in crates/opendumper-cli/src/commands.rs');
   const constantValues = new Map();
   for (const constant of constants) {
-    if (constantValues.has(constant.name)) {
-      throw new Error(`duplicate EXIT_* constant: ${constant.name}`);
-    }
+    if (constantValues.has(constant.name)) throw new Error(`duplicate EXIT_* constant: ${constant.name}`);
     constantValues.set(constant.name, constant.value);
   }
   const values = [...constantValues.values()];
-  if (new Set(values).size !== values.length) {
-    throw new Error('two EXIT_* constants share the same numeric value');
-  }
-
+  if (new Set(values).size !== values.length) throw new Error('two EXIT_* constants share the same numeric value');
   const errorCodeToConstant = new Map();
   for (const match of commandsSource.matchAll(ARM_PATTERN)) {
     const constant = match[2];
-    if (!constantValues.has(constant)) {
-      throw new Error(`exit_code() refers to unknown constant: ${constant}`);
-    }
-    for (const code of match[1].matchAll(/ErrorCode::([A-Za-z]+)/g)) {
-      errorCodeToConstant.set(code[1], constant);
-    }
+    if (!constantValues.has(constant)) throw new Error(`exit_code() refers to unknown constant: ${constant}`);
+    for (const code of match[1].matchAll(/ErrorCode::([A-Za-z]+)/g)) errorCodeToConstant.set(code[1], constant);
   }
-  if (errorCodeToConstant.size === 0) {
-    throw new Error('no ErrorCode -> EXIT_* mapping found in commands.rs');
-  }
-
+  if (errorCodeToConstant.size === 0) throw new Error('no ErrorCode -> EXIT_* mapping found in commands.rs');
   const table = sectionBody(cliDoc, '## 4. 終了コード');
   const meanings = new Map();
   for (const line of table.split('\n')) {
     const match = line.match(TABLE_ROW_PATTERN);
-    if (match) {
-      meanings.set(Number(match[1]), match[2]);
-    }
+    if (match) meanings.set(Number(match[1]), match[2]);
   }
-
   const documented = new Set([0, ...values]);
   const actual = new Set(meanings.keys());
   const missing = [...documented].filter((code) => !actual.has(code));
@@ -82,7 +59,6 @@ export function readExitCodeContract(repoRoot) {
         `(missing: ${missing.join(', ') || 'none'}; extra: ${extra.join(', ') || 'none'})`,
     );
   }
-
   const codes = [...documented]
     .sort((left, right) => left - right)
     .map((code) => ({
@@ -90,7 +66,6 @@ export function readExitCodeContract(repoRoot) {
       constant: constants.find((constant) => constant.value === code)?.name ?? null,
       meaning: meanings.get(code),
     }));
-
   return { codes, constantValues, errorCodeToConstant };
 }
 

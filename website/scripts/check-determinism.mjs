@@ -39,9 +39,7 @@ export const GENERATED_OUTPUTS = [
 export const GENERATOR_SCRIPTS = ['generate-pages.mjs', 'generate-ai.mjs'];
 
 export function hashFile(file) {
-  if (!fs.existsSync(file)) {
-    return null;
-  }
+  if (!fs.existsSync(file)) return null;
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
@@ -56,17 +54,13 @@ export function compareSnapshots(before, after) {
   for (const [file, beforeHash] of before) {
     const afterHash = after.get(file);
     if (beforeHash === null) {
-      if (afterHash === null) {
-        differences.push(`${file}: still missing after generation`);
-      }
+      if (afterHash === null) differences.push(`${file}: still missing after generation`);
       continue;
     }
     if (afterHash === null) {
       differences.push(`${file}: removed by generation`);
     } else if (afterHash !== beforeHash) {
-      differences.push(
-        `${file}: changed (${beforeHash.slice(0, 12)} -> ${afterHash.slice(0, 12)})`,
-      );
+      differences.push(`${file}: changed (${beforeHash.slice(0, 12)} -> ${afterHash.slice(0, 12)})`);
     }
   }
   return differences;
@@ -84,9 +78,7 @@ export function runGenerators(cwd = WEBSITE_DIR) {
 export function main() {
   const websiteDir = WEBSITE_DIR;
   const files = GENERATED_OUTPUTS;
-  if (files.some((file) => !fs.existsSync(file))) {
-    runGenerators(websiteDir);
-  }
+  if (files.some((file) => !fs.existsSync(file))) runGenerators(websiteDir);
   const before = snapshot(files);
   runGenerators(websiteDir);
   const after = snapshot(files);
@@ -104,6 +96,4 @@ export function main() {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
-}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

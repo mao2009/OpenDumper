@@ -166,12 +166,8 @@ export const EXIT_MEANINGS_EN = {
 };
 
 export function exitMeaning(locale, entry) {
-  if (locale === 'ja') {
-    return entry.meaning;
-  }
+  if (locale === 'ja') return entry.meaning;
   const meaning = EXIT_MEANINGS_EN[entry.code];
-  if (!meaning) {
-    throw new Error(`no English exit-code meaning for code ${entry.code}`);
-  }
+  if (!meaning) throw new Error(`no English exit-code meaning for code ${entry.code}`);
   return meaning;
 }

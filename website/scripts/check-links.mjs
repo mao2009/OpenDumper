@@ -33,23 +33,15 @@ function walk(directory, extension) {
 
 function pageUrl(distDir, file) {
   const relative = path.relative(distDir, file).split(path.sep).join('/');
-  if (relative === 'index.html') {
-    return `${BASE}/`;
-  }
-  if (relative.endsWith('/index.html')) {
-    return `${BASE}/${relative.slice(0, -'index.html'.length)}`;
-  }
+  if (relative === 'index.html') return `${BASE}/`;
+  if (relative.endsWith('/index.html')) return `${BASE}/${relative.slice(0, -'index.html'.length)}`;
   return `${BASE}/${relative}`;
 }
 
 function resolveTarget(distDir, pathname) {
-  if (!pathname.startsWith(`${BASE}/`) && pathname !== BASE) {
-    return null;
-  }
+  if (!pathname.startsWith(`${BASE}/`) && pathname !== BASE) return null;
   let relative = pathname.slice(BASE.length).replace(/^\/+/, '');
-  if (relative === '') {
-    relative = 'index.html';
-  }
+  if (relative === '') relative = 'index.html';
   let target = path.join(distDir, relative);
   if (relative.endsWith('/')) {
     target = path.join(target, 'index.html');
@@ -62,12 +54,8 @@ function resolveTarget(distDir, pathname) {
 // Pure summary rule: a run with no HTML or no internal link is a failure.
 export function countFailures({ htmlFiles, occurrences }) {
   const failures = [];
-  if (htmlFiles === 0) {
-    failures.push('no HTML files found in dist/; the build is missing or incomplete');
-  }
-  if (occurrences === 0) {
-    failures.push('no internal link occurrences found; the build is missing or incomplete');
-  }
+  if (htmlFiles === 0) failures.push('no HTML files found in dist/; the build is missing or incomplete');
+  if (occurrences === 0) failures.push('no internal link occurrences found; the build is missing or incomplete');
   return failures;
 }
 
@@ -86,7 +74,6 @@ export function checkLinks(distDir) {
   let external = 0;
   let occurrences = 0;
   const htmlFiles = walk(distDir, '.html');
-
   for (const file of htmlFiles) {
     const html = fs.readFileSync(file, 'utf8');
     const display = path.relative(distDir, file).split(path.sep).join('/');
@@ -97,15 +84,11 @@ export function checkLinks(distDir) {
         const rel = attributes.match(/rel="([^"]*)"/)?.[1] ?? '';
         // Canonical/hreflang metadata is not a navigational link. The 404 page
         // legitimately points its canonical URL at a page that is not emitted.
-        if (rel === 'canonical' || rel === 'alternate') {
-          continue;
-        }
+        if (rel === 'canonical' || rel === 'alternate') continue;
       }
       const attribute = tag === 'a' || tag === 'link' ? 'href' : 'src';
       const value = attributes.match(new RegExp(`(?:^|\\s)${attribute}="([^"]*)"`))?.[1];
-      if (value === undefined) {
-        continue;
-      }
+      if (value === undefined) continue;
       const raw = value.replace(/&amp;/g, '&').trim();
       if (
         raw === '' ||
@@ -140,7 +123,6 @@ export function checkLinks(distDir) {
       checked.add(target);
     }
   }
-
   failures.push(...countFailures({ htmlFiles: htmlFiles.length, occurrences }));
   return { failures, occurrences, checked: checked.size, external, htmlFiles: htmlFiles.length };
 }
@@ -153,9 +135,7 @@ function main() {
   }
   const { failures, occurrences, checked, external, htmlFiles } = checkLinks(distDir);
   if (failures.length > 0) {
-    process.stderr.write(
-      `check:links failed (${failures.length}):\n${failures.map((f) => `  - ${f}`).join('\n')}\n`,
-    );
+    process.stderr.write(`check:links failed (${failures.length}):\n${failures.map((f) => `  - ${f}`).join('\n')}\n`);
     process.exit(1);
   }
   process.stdout.write(
@@ -163,6 +143,4 @@ function main() {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
-}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

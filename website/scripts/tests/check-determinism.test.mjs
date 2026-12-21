@@ -9,14 +9,8 @@ import test from 'node:test';
 import { compareSnapshots, hashFile, snapshot } from '../check-determinism.mjs';
 
 test('identical snapshots have no differences', () => {
-  const before = new Map([
-    ['llms.txt', 'aaaa'],
-    ['machine/version.json', 'bbbb'],
-  ]);
-  const after = new Map([
-    ['llms.txt', 'aaaa'],
-    ['machine/version.json', 'bbbb'],
-  ]);
+  const before = new Map([['llms.txt', 'aaaa'], ['machine/version.json', 'bbbb']]);
+  const after = new Map([['llms.txt', 'aaaa'], ['machine/version.json', 'bbbb']]);
   assert.deepEqual(compareSnapshots(before, after), []);
 });
 
@@ -29,14 +23,8 @@ test('a changed hash is reported (non-deterministic output simulation)', () => {
 });
 
 test('a removed file and a still-missing file are reported', () => {
-  const before = new Map([
-    ['a.md', 'hash-a'],
-    ['b.json', null],
-  ]);
-  const after = new Map([
-    ['a.md', null],
-    ['b.json', null],
-  ]);
+  const before = new Map([['a.md', 'hash-a'], ['b.json', null]]);
+  const after = new Map([['a.md', null], ['b.json', null]]);
   const differences = compareSnapshots(before, after);
   assert.equal(differences.length, 2);
   assert.match(differences[0], /a\.md: removed by generation/);
