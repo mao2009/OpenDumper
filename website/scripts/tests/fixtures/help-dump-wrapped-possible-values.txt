@@ -5,7 +5,7 @@ Usage: opendumper dump [OPTIONS]
 Options:
       --drive <DRIVE>
           Drive device path
-          
+
           [default: /dev/sr0]
 
       --json
@@ -19,7 +19,7 @@ Options:
           - bin-cue: Raw tracks plus a CUE sheet
           - chd:     MAME Compressed Hunks of
                      Data
-          
+
           [default: bin-toc]
 
       --output <OUTPUT>
@@ -36,7 +36,7 @@ Options:
 
       --timeout-seconds <TIMEOUT_SECONDS>
           Backend timeout in seconds
-          
+
           [default: 1800]
 
       --cdrdao <CDRDAO>
