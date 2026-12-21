@@ -26,6 +26,7 @@ description: "OpenDumper のインストール、ドライブの確認、ディ�
 [ダウンロード](/OpenDumper/ja/download/)からビルド済みアーカイブを導入するか、ソースからビルドします。
 
 ```sh
+set -euo pipefail
 git clone https://github.com/mao2009/OpenDumper.git
 cd OpenDumper
 cargo build --release --locked
@@ -150,8 +151,10 @@ bin-cue:
 
 - 出力ディレクトリは新規である必要があります。既存の成果物は上書きしません。
 - 事前検証のエラー (`INVALID_ARGUMENT`) では作業ディレクトリを作成しません。
-- cdrdao または成果物の検証に失敗した場合、作業ディレクトリは診断用に保持され、cdrdao の stderr の
-  末尾が表示されます。
+- cdrdao バックエンドの失敗または cdrdao 実行中の成果物検証の失敗では、作業ディレクトリは診断用に
+  保持され、cdrdao の stderr の末尾が表示されます。
+- `--format bin-cue` では、cdrdao 成功後の失敗 (toc2cue、CUE またはレイアウトの検証) は作業
+  ディレクトリを削除します。toc2cue の失敗では stderr の末尾が表示されます。
 - `disc.toc` の参照は相対パスで、作業ディレクトリの外を指してはなりません。
 
 ## 終了コード

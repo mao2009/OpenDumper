@@ -58,7 +58,7 @@ Platform identification does not change the quality state of a dump.
 
 | Capability | Status | Notes |
 | --- | --- | --- |
-| CD-DA to little-endian PCM | **Implemented**, **Real-media verified** | cdrdao writes big-endian audio; OpenDumper converts 16-bit PCM samples to little-endian. Data tracks are preserved byte for byte. |
+| CD-DA to little-endian PCM (CUE output) | **Implemented**, **Real-media verified** | cdrdao writes big-endian audio; with `--format bin-cue` OpenDumper converts 16-bit PCM samples to little-endian. The default `--format bin-toc` keeps cdrdao's original bytes. Data tracks are preserved byte for byte. |
 | Reversibility | **Implemented**, verified by tests and on the PC Engine disc | Converting back reproduces the original audio data. |
 | Playback on emulators | **Real-media verified** (Owner-confirmed) | Basic boot, control and playback in Geargrafx and DuckStation. |
 | Quantitative playback comparison | **Real-media unverified** | Not performed. Whether the PC Engine BGM source is CD-DA is also unconfirmed. |

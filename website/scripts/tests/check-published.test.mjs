@@ -7,6 +7,7 @@ import test from 'node:test';
 import {
   DEFAULT_BASE,
   PAGE_SLUGS,
+  checkPublished,
   classifyRedirect,
   contentTypeMatches,
   normalizeBase,
@@ -131,4 +132,23 @@ test('JSON documents are validated for keys, version and MCP status', () => {
     /not_implemented/,
   );
   assert.match(validateJsonDocument('cli', { schema_version: 1 }, options)[0], /missing required key/);
+});
+
+test('a failed request is recorded and the remaining entries are still checked', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('llms.txt')) throw new Error('network down');
+    return new Response('body', { status: 200, headers: { 'content-type': 'text/html' } });
+  };
+  try {
+    const { results } = await checkPublished(
+      parseArgs(['--delay', '0', '--retries', '0', '--max-requests', '1000']),
+    );
+    const failed = results.find((result) => result.label === '/llms.txt');
+    assert.equal(failed.ok, false);
+    assert.match(failed.problems[0], /network down/);
+    assert.equal(results.length, requestPaths().length);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

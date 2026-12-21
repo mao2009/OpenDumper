@@ -30,14 +30,15 @@ v0.1.0 の GitHub Release で公開されている成果物は、上の表の 2 
 以下の手順は v0.1.0 リリースノートに記載された検証済みのインストール手順です。最初の失敗で停止し、
 チェックサム、展開、ステージング、バージョン確認がすべて成功した後にだけ既存のバイナリを置き換えます。
 例では GitHub CLI (`gh`) で成果物をダウンロードしています。Releases ページからダウンロードする場合は
-最初の 2 行を省略できます。
+`gh release download` の行だけを省略し、`set -euo pipefail` を有効にし `version` を設定する行は
+残してください。
 
 ```bash
 set -euo pipefail
 version=0.1.0                   # 検証する Release に合わせる
 archive="opendumper-$version-x86_64-unknown-linux-gnu.tar.gz"
 sums=SHA256SUMS
-gh release download "v$version" --pattern "$archive" --pattern "$sums"
+gh release download "v$version" --repo mao2009/OpenDumper --pattern "$archive" --pattern "$sums"
 test -f "$archive"             # ダウンロード済みであること
 test -f "$sums"                # SHA256SUMS 欠落は中止
 pattern=${archive//./\\.}       # 正規表現のメタ文字をエスケープ

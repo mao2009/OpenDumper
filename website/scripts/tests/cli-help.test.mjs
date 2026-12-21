@@ -41,6 +41,14 @@ test('dump help parses possible values with their descriptions', () => {
   );
 });
 
+test('an inline trailing [default: X] is parsed and stripped from the description', () => {
+  const parsed = parseHelp(fixture('help-identify.txt'));
+  const source = parsed.options.find((option) => option.flags === '--source');
+  assert.ok(source, '--source option is missing');
+  assert.equal(source.default, '/dev/sr0');
+  assert.equal(source.description, 'Drive device path or image file');
+});
+
 test('mcp serve help has no subcommands but keeps its options', () => {
   const parsed = parseHelp(fixture('help-mcp-serve.txt'));
   assert.equal(parsed.about, 'Serve MCP over stdio');

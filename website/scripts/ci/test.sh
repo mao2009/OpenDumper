@@ -80,6 +80,8 @@ assert_eq "blank lines are ignored" false "$(printf '\n\n' | bash "$here/relevan
 assert_eq "mixed list is relevant" true "$(classify tools/analyzers/run.sh website/package.json)"
 assert_eq "mixed list is relevant regardless of order" true \
   "$(classify knowledge/x.md Cargo.toml quality-scope.toml)"
+assert_eq "NUL-delimited list is relevant" true \
+  "$(printf 'website/package.json\0tools/run.sh\0' | bash "$here/relevance.sh" classify --null)"
 
 # --- relevance: detect ------------------------------------------------------
 tmp=$(mktemp -d)
@@ -99,6 +101,11 @@ printf 'x\n' > "$tmp/website/page.md"
 git -C "$tmp" add -A
 git -C "$tmp" commit -q -m three
 related_head=$(git -C "$tmp" rev-parse HEAD)
+mkdir -p "$tmp/website/public"
+printf 'x\n' > "$tmp/website/public/日本語.png"
+git -C "$tmp" add -A
+git -C "$tmp" commit -q -m four
+non_ascii_head=$(git -C "$tmp" rev-parse HEAD)
 
 detect() {
   (cd "$tmp" && bash "$here/relevance.sh" detect "$@")
@@ -118,6 +125,8 @@ assert_contains "unrelated diff is not relevant" "relevant=false" \
   "$(detect pull_request "$base" "$unrelated_head")"
 assert_contains "relevant diff is relevant" "relevant=true" \
   "$(detect pull_request "$base" "$related_head")"
+assert_contains "non-ASCII filename diff is relevant" "relevant=true" \
+  "$(detect pull_request "$related_head" "$non_ascii_head")"
 assert_contains "failure reason is recorded" "reason=" \
   "$(detect push 0000000000000000000000000000000000000000 "$related_head")"
 

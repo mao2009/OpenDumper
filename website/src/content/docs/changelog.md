@@ -19,8 +19,10 @@ writes TOC/BIN or validated CUE/BIN artifacts.
 
 - **Two output formats**: `dump --format bin-toc` (TOC + raw BIN) and
   `dump --format bin-cue` (CUE + BIN via `toc2cue`).
-- **CD-DA audio conversion** from cdrdao's big-endian byte order to little-endian
-  16-bit PCM. Data tracks are untouched and the conversion is reversible.
+- **CD-DA audio conversion** (CUE output only): with `--format bin-cue`, cdrdao's
+  big-endian byte order is converted to little-endian 16-bit PCM. The default
+  `--format bin-toc` keeps cdrdao's original bytes. Data tracks are untouched and
+  the conversion is reversible.
 - **Validated CUE**: track count, mode, start position and pregap are compared with
   the TOC, and the final CUE is re-checked next to the staged BIN before commit.
 - **Safe outputs**: existing output paths are never overwritten, and a failed dump

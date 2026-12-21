@@ -28,6 +28,7 @@ Install the prebuilt archive from [Download](/OpenDumper/download/), or build fr
 source:
 
 ```sh
+set -euo pipefail
 git clone https://github.com/mao2009/OpenDumper.git
 cd OpenDumper
 cargo build --release --locked
@@ -152,8 +153,11 @@ bin-cue:
 
 - The output directory must be new; existing artifacts are never overwritten.
 - Pre-validation errors (`INVALID_ARGUMENT`) do not create the work directory.
-- On a cdrdao or artifact-validation failure, the work directory is kept for
-  diagnosis and the tail of cdrdao's stderr is shown.
+- On a cdrdao backend failure or a failed artifact check during the cdrdao
+  run, the work directory is kept for diagnosis and the tail of cdrdao's stderr
+  is shown.
+- With `--format bin-cue`, failures after cdrdao succeeds (toc2cue, CUE or layout
+  validation) remove the work directory; a toc2cue failure shows its stderr tail.
 - `disc.toc` references are relative and must not point outside the work directory.
 
 ## Exit codes

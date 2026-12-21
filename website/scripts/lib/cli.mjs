@@ -93,6 +93,8 @@ function parseDescription(rawLines) {
       inPossibleValues = false;
       continue;
     }
+    // clap appends the default inline when the help fits on one line:
+    // "Drive device path or image file [default: /dev/sr0]".
     const possibleMatch = trimmed.match(/^\[possible values: (.*)\]$/);
     if (possibleMatch) {
       for (const value of possibleMatch[1].split(',')) possibleValues.push({ name: value.trim(), description: '' });
@@ -121,6 +123,12 @@ function parseDescription(rawLines) {
         continue;
       }
       inPossibleValues = false;
+    }
+    const inlineDefault = trimmed.match(/^(.*\S)\s+\[default: (.+)\]$/);
+    if (inlineDefault) {
+      defaultValue = inlineDefault[2];
+      descriptionLines.push(inlineDefault[1]);
+      continue;
     }
     descriptionLines.push(trimmed);
   }

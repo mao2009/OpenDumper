@@ -8,10 +8,11 @@
 # hiding a change.
 #
 # Usage:
-#   relevance.sh classify [--from-file FILE]   # file list from FILE or stdin
+#   relevance.sh classify [--null] [--from-file FILE]  # file list from FILE or stdin
 #   relevance.sh detect EVENT BASE_SHA HEAD_SHA
 #
-# `classify` prints exactly one word: true or false.
+# `classify` prints exactly one word: true or false. --null reads a
+# NUL-delimited list (git diff -z), the default reads one path per line.
 # `detect` prints GITHUB_OUTPUT lines: relevant=<true|false> and reason=<text>.
 
 set -uo pipefail
@@ -43,17 +44,31 @@ is_relevant_path() {
 }
 
 classify() {
-  local source=/dev/stdin file
-  if [ "${1:-}" = "--from-file" ]; then
-    source=${2:-}
-    if [ -z "$source" ] || [ ! -r "$source" ]; then
-      echo "relevance.sh: cannot read file list '${source}'" >&2
-      return 2
-    fi
+  local source=/dev/stdin delimiter=$'\n' file
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --null)
+        delimiter=''
+        shift
+        ;;
+      --from-file)
+        source=${2:-}
+        shift
+        if [ $# -gt 0 ]; then shift; fi
+        ;;
+      *)
+        echo "relevance.sh: unknown classify option '$1'" >&2
+        return 2
+        ;;
+    esac
+  done
+  if [ "$source" != /dev/stdin ] && { [ -z "$source" ] || [ ! -r "$source" ]; }; then
+    echo "relevance.sh: cannot read file list '${source}'" >&2
+    return 2
   fi
 
   local relevant=false
-  while IFS= read -r file || [ -n "$file" ]; do
+  while IFS= read -r -d "$delimiter" file || [ -n "$file" ]; do
     [ -z "$file" ] && continue
     if is_relevant_path "$file"; then
       relevant=true
@@ -102,15 +117,24 @@ detect() {
     return 0
   fi
 
-  if ! files=$(git diff --name-only --no-renames "$base" "$head" 2>/dev/null); then
+  # NUL-delimited output is written to a file: command substitution would
+  # drop the separators and break non-ASCII or unusual file names.
+  files=$(mktemp) || {
+    printf 'relevant=true\nreason=cannot create a temporary file for the diff\n'
+    return 0
+  }
+  if ! git diff --name-only -z --no-renames "$base" "$head" > "$files" 2>/dev/null; then
+    rm -f "$files"
     printf 'relevant=true\nreason=git diff %s..%s failed\n' "$base" "$head"
     return 0
   fi
 
-  if ! relevant=$(printf '%s\n' "$files" | classify); then
+  if ! relevant=$(classify --null --from-file "$files"); then
+    rm -f "$files"
     printf 'relevant=true\nreason=file classification failed\n'
     return 0
   fi
+  rm -f "$files"
 
   printf 'relevant=%s\n' "$relevant"
   if [ "$relevant" = true ]; then

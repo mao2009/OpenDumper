@@ -81,6 +81,11 @@ jobs:
       - name: Install website dependencies
         working-directory: website
         run: pnpm install --frozen-lockfile
+      - name: Test website scripts
+        working-directory: website
+        run: pnpm test:scripts
+      - name: Test CI decision scripts
+        run: bash website/scripts/ci/test.sh
       - name: Generate reference pages and run Astro check
         working-directory: website
         run: pnpm check

@@ -32,15 +32,16 @@ verification were done on Zorin OS 18.2 x86_64.
 The procedure below is the verified install procedure from the v0.1.0 release notes.
 It stops on the first failure and replaces an existing binary only after the
 checksum, extraction, staging and a version check all succeed. The example uses the
-GitHub CLI (`gh`) to download the assets; you can also download them from the
-Releases page and skip the first two lines.
+GitHub CLI (`gh`) to download the assets; if you download them from the Releases
+page instead, skip only the `gh release download` line and keep the setup lines
+that enable `set -euo pipefail` and set `version`.
 
 ```bash
 set -euo pipefail
 version=0.1.0                   # match the release you are verifying
 archive="opendumper-$version-x86_64-unknown-linux-gnu.tar.gz"
 sums=SHA256SUMS
-gh release download "v$version" --pattern "$archive" --pattern "$sums"
+gh release download "v$version" --repo mao2009/OpenDumper --pattern "$archive" --pattern "$sums"
 test -f "$archive"             # the archive was downloaded
 test -f "$sums"                # abort if SHA256SUMS is missing
 pattern=${archive//./\\.}       # escape regex metacharacters

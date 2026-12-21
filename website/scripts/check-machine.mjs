@@ -55,7 +55,12 @@ export function findForbidden(text, patterns) {
 function readJson(file, label, failures) {
   try {
     const text = decodeUtf8Fatal(fs.readFileSync(file));
-    return JSON.parse(text);
+    const document = JSON.parse(text);
+    if (document === null || typeof document !== 'object' || Array.isArray(document)) {
+      failures.push(`${label}: the document must be a JSON object`);
+      return null;
+    }
+    return document;
   } catch (error) {
     failures.push(`${label}: invalid JSON (${error.message})`);
     return null;

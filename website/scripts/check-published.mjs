@@ -305,7 +305,21 @@ export async function checkPublished(options) {
   for (const entry of requestPaths()) {
     if (!first && options.delay > 0) await sleep(options.delay);
     first = false;
-    results.push(await checkEntry(entry, options, state, expectedVersion));
+    try {
+      results.push(await checkEntry(entry, options, state, expectedVersion));
+    } catch (error) {
+      // A request or body failure is reported for this entry instead of
+      // aborting the whole run, so the entries checked so far stay useful.
+      results.push({
+        label: entry.label,
+        status: 0,
+        ok: false,
+        skipped: false,
+        problems: [error.message],
+        notes: [],
+      });
+      if (state.requests >= options.maxRequests) break;
+    }
   }
   return { results, requests: state.requests };
 }

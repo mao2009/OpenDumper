@@ -23,10 +23,10 @@ function walk(directory) {
 
 function frontmatter(file) {
   const text = fs.readFileSync(file, 'utf8');
-  const match = text.match(/^---\n([\s\S]*?)\n---/);
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return null;
   const fields = {};
-  for (const line of match[1].split('\n')) {
+  for (const line of match[1].split(/\r?\n/)) {
     const field = line.match(/^([A-Za-z_]+):\s*(.*)$/);
     if (field) fields[field[1]] = field[2].trim().replace(/^"(.*)"$/, '$1');
   }

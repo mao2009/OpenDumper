@@ -24,8 +24,9 @@ where that is sound; a proprietary dumping engine is not a project goal.
 
 - **Linux-first CLI** with human-readable and `--json` machine-readable output.
 - **cdrdao-backed dumping** to TOC/BIN and validated CUE/BIN.
-- **CD-DA audio handling**: audio tracks are converted to little-endian 16-bit PCM;
-  data tracks are preserved byte for byte.
+- **CD-DA audio handling**: with CUE output (`--format bin-cue`) audio tracks are
+  converted to little-endian 16-bit PCM; the default TOC output keeps cdrdao's
+  original bytes. Data tracks are preserved byte for byte.
 - **Safe outputs**: an existing output path is never overwritten.
 - **Platform identification** for PC Engine CD-ROM² and PlayStation images
   (`inspect --input`).

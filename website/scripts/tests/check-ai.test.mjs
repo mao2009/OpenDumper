@@ -81,6 +81,37 @@ test('not_provided entries must appear on both Download pages', () => {
   assert.match(missing.errors[0], /download\.md: missing not-provided entry "SBOM"/);
 });
 
+test('wrapped Not provided statements keep their continuation lines', () => {
+  const result = validateNotProvided({
+    entries: [
+      'deb package',
+      'rpm package',
+      'cryptographic signatures',
+      'SBOM',
+      'architectures other than x86_64',
+    ],
+    downloadPages: [
+      {
+        label: 'download.md',
+        text: 'Not provided: deb package, rpm package, cryptographic signatures, SBOM, architectures other than x86_64.',
+      },
+    ],
+    releaseNotes:
+      'Not provided: deb/rpm packages,\narchitectures other than x86_64, cryptographic signatures and an SBOM.\n\nNext paragraph.',
+  });
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.extras, []);
+});
+
+test('not-provided matching is limited to the not-provided clause', () => {
+  const result = validateNotProvided({
+    entries: ['deb package'],
+    downloadPages: [{ label: 'download.md', text: 'Debug builds are available.\n\nNot provided: rpm package.' }],
+    releaseNotes: 'Not provided: rpm.',
+  });
+  assert.ok(result.errors.some((error) => /missing not-provided entry "deb package"/.test(error)));
+});
+
 test('release notes categories absent from releases.json are reported as extras', () => {
   const result = validateNotProvided({
     entries: ['deb package'],

@@ -19,8 +19,9 @@ OpenDumper は [Keep a Changelog](https://keepachangelog.com/) とセマンテ�
 
 - **2 つの出力形式**: `dump --format bin-toc` (TOC + raw BIN) と
   `dump --format bin-cue` (`toc2cue` 経由の CUE + BIN)。
-- **CD-DA 音声の変換**: cdrdao のビッグエンディアンのバイト順をリトルエンディアンの 16-bit PCM に
-  変換します。データトラックは変更せず、変換は可逆です。
+- **CD-DA 音声の変換** (CUE 出力のみ): `--format bin-cue` では cdrdao のビッグエンディアンの
+  バイト順をリトルエンディアンの 16-bit PCM に変換します。既定の `--format bin-toc` は
+  cdrdao の元のバイト列を保持します。データトラックは変更せず、変換は可逆です。
 - **検証済みの CUE**: トラック数、モード、開始位置、プリギャップを TOC と比較し、最終的な CUE は
   コミット前にステージング済みの BIN の隣で再検証します。
 - **安全な出力**: 既存の出力パスは上書きせず、失敗した吸い出しは最終成果物をコミットしません。

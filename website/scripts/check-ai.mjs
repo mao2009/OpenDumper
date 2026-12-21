@@ -192,10 +192,26 @@ export function categoriesInText(text) {
   ).map((category) => category.id);
 }
 
+// The clause starts on a line that says "not provided" and continues over
+// wrapped lines until a blank line or a new Markdown block (heading, list,
+// table, quote). Both single-line and wrapped statements are supported.
 function notProvidedClause(text) {
   const lines = text.split('\n');
   const clause = [];
-  for (const line of lines) if (/not provided|not available|提供していません|未提供/i.test(line)) clause.push(line);
+  let inClause = false;
+  for (const line of lines) {
+    if (/not provided|not available|提供していません|未提供/i.test(line)) {
+      clause.push(line);
+      inClause = true;
+      continue;
+    }
+    if (!inClause) continue;
+    if (line.trim() === '' || /^\s*(?:#{1,6} |[-*+] |\d+\. |> |\||:::)/.test(line)) {
+      inClause = false;
+      continue;
+    }
+    clause.push(line);
+  }
   return clause.join('\n');
 }
 
@@ -205,8 +221,9 @@ function notProvidedClause(text) {
 export function validateNotProvided({ entries, downloadPages, releaseNotes }) {
   const errors = [];
   for (const page of downloadPages) {
+    const clause = notProvidedClause(page.text);
     for (const entry of entries) {
-      if (!mentionsEntry(page.text, entry)) {
+      if (!mentionsEntry(clause, entry)) {
         errors.push(`${page.label}: missing not-provided entry ${JSON.stringify(entry)}`);
       }
     }
@@ -340,7 +357,12 @@ function buildTargets() {
       .split(path.sep)
       .join('/')
       .replace(/\.md$/, '');
-    targets.add(slug === 'index' ? 'index.html' : `${slug}/index.html`);
+    const directory = path.posix.dirname(slug);
+    if (path.posix.basename(slug) === 'index') {
+      targets.add(directory === '.' ? 'index.html' : `${directory}/index.html`);
+    } else {
+      targets.add(`${slug}/index.html`);
+    }
   }
   if (fs.existsSync(DIST_DIR)) {
     for (const file of walk(DIST_DIR)) targets.add(path.relative(DIST_DIR, file).split(path.sep).join('/'));

@@ -285,10 +285,14 @@ For a new version, update these files in one pull request, in this order:
 6. `website/src/content/docs/index.md` (and `ja/index.md`) - the Home download
    button and the status text.
 
-Then regenerate and verify. Never edit a generated output by hand:
+Then regenerate and verify. Never edit a generated output by hand. A workspace
+version increase changes the CLI version, so run `pnpm generate` first (it
+rebuilds the CLI) and commit the updated `src/data/cli.json` together with the
+regenerated pages:
 
 ```sh
 cd website
+pnpm generate      # after a version bump: refresh src/data/cli.json and the pages
 pnpm generate:ai
 pnpm build
 pnpm check:ai
