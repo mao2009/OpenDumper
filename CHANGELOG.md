@@ -14,6 +14,12 @@ All notable changes to OpenDumper are documented here. The format follows
   the binary atomically and never runs `sudo` or changes shell profiles.
 - Offline installer tests (mocked `curl`, fixture archives) and an Install page
   on the official website.
+- Installer hardening: an existing binary is never executed (identification by
+  SHA-256 plus hash-checked metadata), a per-directory `flock`, bounded
+  `--version`/`--help` checks, archive size/entry limits, `mv -T` replacement,
+  and a transactional backup/rollback that is restored on signals.
+- `docs/platform-support.md`: Linux First / Cross-platform by Design policy and
+  the WSL2, Windows and macOS backlog (not supported, not verified).
 
 ## [0.1.0] - 2026-12-21
 

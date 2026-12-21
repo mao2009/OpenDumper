@@ -14,7 +14,13 @@
 #   OPENDUMPER_INSTALL_DIR   Install directory (default: $HOME/.local/bin)
 #   OPENDUMPER_NONINTERACTIVE  Accepted for compatibility; never prompts anyway
 #   OPENDUMPER_DRY_RUN       Resolve and report the plan without changing anything
-#   OPENDUMPER_FORCE         Overwrite an existing unknown binary / reinstall
+#   OPENDUMPER_FORCE         Replace a file that is not a verified OpenDumper
+#                            install (also needed once to migrate a manual install)
+#
+# The installer never executes an existing file at the target path. An existing
+# installation is identified from its SHA-256 content hash and an advisory
+# metadata file, both checked against the binary extracted from the verified
+# release archive.
 #
 # The installer never runs sudo, installs packages, changes groups, udev rules
 # or shell profiles. See docs/installation.md for the full contract.
@@ -29,7 +35,8 @@
 #   6 SHA-256 mismatch
 #   7 install directory, permission or existing-file conflict
 #   8 invalid or unsafe archive
-#   9 staged binary failed verification
+#   9 binary verification failed (staged or post-install)
+#  10 another installation holds the install-directory lock
 
 set -eu
 umask 022
@@ -44,35 +51,55 @@ GITHUB_BASE=https://github.com/$REPOSITORY
 RELEASES_LATEST=$GITHUB_BASE/releases/latest
 TARGET=x86_64-unknown-linux-gnu
 
+# Bounds for untrusted archives and binary execution.
+MAX_ARCHIVE_BYTES=268435456
+MAX_EXTRACTED_BYTES=536870912
+MAX_ARCHIVE_ENTRIES=10000
+CHECK_TIMEOUT=20
+CHECK_KILL_AFTER=5
+
 TMP_DIR=
 STAGED=
+META_STAGED=
 BACKUP=
-RESTORE_BACKUP=0
+TARGET_REPLACED=0
+INSTALL_COMMITTED=0
 HTTP_CODE=000
 EFFECTIVE_URL=
 BOOL_RESULT=
 SHA256_KIND=
+TIMEOUT_CMD=
+MV_T=0
+NEW_SHA=
+META_VERSION=
+BINARY_OUTPUT=
 
 cleanup() {
+    # Recover an unverified replacement before discarding any state.
+    if [ "$TARGET_REPLACED" = 1 ] && [ "$INSTALL_COMMITTED" != 1 ]; then
+        if [ -n "$BACKUP" ]; then
+            if mv_target "$BACKUP" "$TARGET_PATH" 2>/dev/null; then
+                BACKUP=
+            else
+                printf 'install.sh: warning: could not restore the previous binary; it remains at %s\n' "$BACKUP" >&2
+            fi
+        else
+            rm -f -- "$TARGET_PATH" 2>/dev/null ||
+                printf 'install.sh: warning: could not remove the unverified binary at %s\n' "$TARGET_PATH" >&2
+        fi
+        TARGET_REPLACED=0
+    fi
+    if [ -n "$BACKUP" ] && [ "$INSTALL_COMMITTED" = 1 ]; then
+        rm -f -- "$BACKUP" 2>/dev/null || true
+        BACKUP=
+    fi
     if [ -n "$STAGED" ]; then
         rm -f -- "$STAGED" 2>/dev/null || true
         STAGED=
     fi
-    if [ -n "$BACKUP" ]; then
-        if [ "$RESTORE_BACKUP" = 1 ]; then
-            # The target may already have been replaced by an unverified
-            # binary. Restore the previous one instead of discarding it.
-            if mv -f -- "$BACKUP" "$TARGET_PATH" 2>/dev/null; then
-                BACKUP=
-            else
-                printf 'install.sh: warning: could not restore the previous binary; it remains at %s\n' "$BACKUP" >&2
-                BACKUP=
-            fi
-            RESTORE_BACKUP=0
-        else
-            rm -f -- "$BACKUP" 2>/dev/null || true
-            BACKUP=
-        fi
+    if [ -n "$META_STAGED" ]; then
+        rm -f -- "$META_STAGED" 2>/dev/null || true
+        META_STAGED=
     fi
     if [ -n "$TMP_DIR" ]; then
         rm -rf -- "$TMP_DIR" 2>/dev/null || true
@@ -81,7 +108,8 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT
-trap 'exit 143' HUP TERM
+trap 'exit 129' HUP
+trap 'exit 143' TERM
 
 info() { printf 'install.sh: %s\n' "$*" >&2; }
 warn() { printf 'install.sh: warning: %s\n' "$*" >&2; }
@@ -110,19 +138,21 @@ Environment:
                             prompts, so it has no effect.
   OPENDUMPER_DRY_RUN        Resolve the release and print the plan without
                             downloading or changing anything.
-  OPENDUMPER_FORCE          Overwrite an existing unknown file at the target
-                            path, or reinstall the same version.
+  OPENDUMPER_FORCE          Replace a file that is not a verified OpenDumper
+                            install, or reinstall the same version. Also needed
+                            once to migrate a manual install without metadata.
 
 This installer never runs sudo, installs system packages, changes user
 groups, udev rules or shell profiles. cdrdao (and toc2cue) are reported as
 missing dependencies with guidance, but are never installed automatically.
 
 Exit codes:
-  0 success (including already installed)   5 release/asset/checksum missing
-  1 unexpected error                        6 SHA-256 mismatch
-  2 invalid usage or environment            7 install/permission/conflict
-  3 unsupported OS or architecture          8 invalid or unsafe archive
-  4 network or GitHub error                 9 binary verification failed
+  0 success (including already installed)   6 SHA-256 mismatch
+  1 unexpected error                        7 install/permission/conflict
+  2 invalid usage or environment            8 invalid or unsafe archive
+  3 unsupported OS or architecture          9 binary verification failed
+  4 network or GitHub error                10 another install holds the lock
+  5 release/asset/checksum missing
 
 Documentation: https://mao2009.github.io/OpenDumper/install/
 EOF
@@ -165,13 +195,18 @@ detect_platform() {
 }
 
 detect_tools() {
-    for _tool in curl tar mktemp awk sed grep uname find od; do
+    # Required: every external command used by this script except optional
+    # helpers. Documented in docs/installation.md.
+    for _tool in curl tar mktemp awk sed grep uname find head tr rm mkdir cp \
+        chmod mv ln wc timeout flock; do
         command -v "$_tool" >/dev/null 2>&1 ||
             die 1 "required tool '$_tool' was not found on PATH"
     done
-    TIMEOUT_CMD=
-    if command -v timeout >/dev/null 2>&1; then
-        TIMEOUT_CMD=timeout
+    TIMEOUT_CMD=timeout
+    # mv -T (GNU coreutils) makes a rename always treat the destination as a
+    # file, never as a directory. Probe the help text, never the filesystem.
+    if mv --help 2>&1 | grep -q -- '--no-target-directory'; then
+        MV_T=1
     fi
     if command -v sha256sum >/dev/null 2>&1; then
         SHA256_KIND=sha256sum
@@ -193,12 +228,20 @@ sha256_of() {
     esac
 }
 
+mv_target() { # source destination
+    if [ "$MV_T" = 1 ]; then
+        mv -fT -- "$1" "$2"
+    else
+        mv -f -- "$1" "$2"
+    fi
+}
+
 # Runs curl with HTTPS-only transfers and no user curlrc. Sets HTTP_CODE and
 # returns curl's status. The output file is written only on success.
 http_get() { # url output
     require_https "$1"
     _http_out=$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 \
-        --silent --show-error --location --fail \
+        --silent --show-error --location --fail --max-filesize "$MAX_ARCHIVE_BYTES" \
         --connect-timeout 10 --max-time 120 --retry 2 --retry-delay 1 \
         --output "$2" --write-out '%{http_code}' "$1") && _http_rc=0 || _http_rc=$?
     HTTP_CODE=${_http_out:-000}
@@ -272,6 +315,7 @@ read_install_dir_from_env() {
     done
     INSTALL_DIR=$_dir
     TARGET_PATH=$INSTALL_DIR/$PROGRAM
+    META_PATH=$INSTALL_DIR/.$PROGRAM.install
 }
 
 read_flags_from_env() {
@@ -386,9 +430,21 @@ validate_archive() {
     _entries=$TMP_DIR/entries.txt
     _listing=$TMP_DIR/listing.txt
 
+    _archive_bytes=$(wc -c <"$ARCHIVE_FILE") ||
+        die 8 "could not measure the downloaded archive"
+    [ "$_archive_bytes" -le "$MAX_ARCHIVE_BYTES" ] ||
+        die 8 "the archive is larger than the $MAX_ARCHIVE_BYTES byte limit"
+
     tar -tzf "$ARCHIVE_FILE" >"$_entries" 2>/dev/null ||
         die 8 "the downloaded file is not a valid gzip tar archive"
     [ -s "$_entries" ] || die 8 "the archive is empty"
+
+    _entry_count=$(grep -c . "$_entries" || true)
+    [ "$_entry_count" -le "$MAX_ARCHIVE_ENTRIES" ] ||
+        die 8 "the archive has more than $MAX_ARCHIVE_ENTRIES entries"
+    if awk 'seen[$0]++ { found = 1 } END { exit !found }' "$_entries"; then
+        die 8 "the archive contains duplicate entries"
+    fi
 
     while IFS= read -r _entry; do
         case $_entry in
@@ -404,6 +460,12 @@ validate_archive() {
 
     tar -tvzf "$ARCHIVE_FILE" >"$_listing" 2>/dev/null ||
         die 8 "could not inspect the archive entries"
+    _extracted_bytes=$(awk '{ total += $3 } END { printf "%d", total }' "$_listing")
+    case $_extracted_bytes in
+        ''|*[!0-9]*) die 8 "could not determine the archive's extracted size" ;;
+    esac
+    [ "$_extracted_bytes" -le "$MAX_EXTRACTED_BYTES" ] ||
+        die 8 "the archive expands to more than $MAX_EXTRACTED_BYTES bytes"
     while IFS= read -r _line; do
         case $_line in
             -*) ;;
@@ -429,68 +491,160 @@ validate_archive() {
     SOURCE_BINARY=$_src
 }
 
-is_elf() { # file
-    [ -r "$1" ] || return 1
-    _magic=$(od -An -tx1 -N4 "$1" 2>/dev/null | tr -d ' \n')
-    [ "$_magic" = 7f454c46 ]
+acquire_lock() {
+    [ -d "$INSTALL_DIR" ] || mkdir -p "$INSTALL_DIR" ||
+        die 7 "could not create the install directory '$INSTALL_DIR'"
+    _canonical=$(cd -P "$INSTALL_DIR" && pwd -P) ||
+        die 7 "could not resolve the install directory '$INSTALL_DIR'"
+    INSTALL_DIR=$_canonical
+    TARGET_PATH=$INSTALL_DIR/$PROGRAM
+    META_PATH=$INSTALL_DIR/.$PROGRAM.install
+    LOCK_FILE=$INSTALL_DIR/.$PROGRAM.lock
+    # fd 9 is held until the process exits; flock releases it even on SIGKILL.
+    exec 9>"$LOCK_FILE" || die 10 "could not open the lock file '$LOCK_FILE'"
+    flock -n 9 ||
+        die 10 "another $PROGRAM installation is running (lock: $LOCK_FILE); retry when it finishes"
 }
 
+# Reads the advisory metadata. Success means: well-formed, schema 1, exactly
+# one of each key, and its sha256 equals the actual hash passed by the caller.
+# Metadata is never trusted on its own; the binary hash is always checked.
+read_metadata() { # actual sha256
+    META_VERSION=
+    [ -f "$META_PATH" ] && [ ! -L "$META_PATH" ] || return 1
+    for _key in schema version sha256 asset; do
+        [ "$(grep -c "^$_key=" "$META_PATH" || true)" -eq 1 ] || return 1
+    done
+    if grep -Ev '^(schema=[0-9]+|version=[0-9]+\.[0-9]+\.[0-9]+|sha256=[0-9a-f]{64}|asset=[A-Za-z0-9._+-]+)$' \
+        "$META_PATH" | grep -q .; then
+        return 1
+    fi
+    _schema=$(sed -n 's/^schema=//p' "$META_PATH")
+    _version=$(sed -n 's/^version=//p' "$META_PATH")
+    _sha=$(sed -n 's/^sha256=//p' "$META_PATH")
+    [ "$_schema" = 1 ] || return 1
+    validate_version "$_version" || return 1
+    [ "$_sha" = "$1" ] || return 1
+    META_VERSION=$_version
+    return 0
+}
+
+write_metadata() {
+    META_STAGED=$(mktemp "$INSTALL_DIR/.$PROGRAM.install.XXXXXX") || {
+        warn "could not create install metadata in '$INSTALL_DIR' (updates will need OPENDUMPER_FORCE=1)"
+        return 0
+    }
+    {
+        printf 'schema=1\n'
+        printf 'version=%s\n' "$VERSION"
+        printf 'sha256=%s\n' "$NEW_SHA"
+        printf 'asset=%s\n' "$ASSET"
+    } >"$META_STAGED" || {
+        rm -f -- "$META_STAGED"
+        META_STAGED=
+        warn "could not write install metadata (updates will need OPENDUMPER_FORCE=1)"
+        return 0
+    }
+    if mv_target "$META_STAGED" "$META_PATH"; then
+        META_STAGED=
+    else
+        rm -f -- "$META_STAGED"
+        META_STAGED=
+        warn "could not install metadata at '$META_PATH' (updates will need OPENDUMPER_FORCE=1)"
+    fi
+}
+
+# Decides from content hashes and metadata only. It never executes the
+# existing file, with or without OPENDUMPER_FORCE.
 check_existing_target() {
     if [ -L "$TARGET_PATH" ]; then
         die 7 "'$TARGET_PATH' is a symbolic link; refusing to replace it"
     fi
-    if [ -e "$TARGET_PATH" ]; then
-        [ -f "$TARGET_PATH" ] ||
-            die 7 "'$TARGET_PATH' exists and is not a regular file; refusing to replace it"
-        if [ "$DRY_RUN" = true ]; then
-            info "dry run: '$TARGET_PATH' already exists; its version was not checked"
-            return
+    if [ ! -e "$TARGET_PATH" ]; then
+        if [ -e "$META_PATH" ]; then
+            warn "stale install metadata at '$META_PATH' does not match a missing binary; it will be replaced"
         fi
-        _existing=
-        if is_elf "$TARGET_PATH"; then
-            if [ -n "$TIMEOUT_CMD" ]; then
-                _existing=$($TIMEOUT_CMD 10 "$TARGET_PATH" --version 2>/dev/null | head -n 1 || true)
-            else
-                _existing=$("$TARGET_PATH" --version 2>/dev/null | head -n 1 || true)
-            fi
-        fi
-        _recognised=false
-        _existing_version=
-        if printf '%s\n' "$_existing" | grep -Eq "^$PROGRAM [0-9]+\\.[0-9]+\\.[0-9]+$"; then
-            _recognised=true
-            _existing_version=${_existing#"$PROGRAM "}
-        fi
-        if [ "$_recognised" = true ] && [ "$_existing" = "$PROGRAM $VERSION" ] && [ "$FORCE" != true ]; then
+        return
+    fi
+    [ -f "$TARGET_PATH" ] ||
+        die 7 "'$TARGET_PATH' exists and is not a regular file; refusing to replace it"
+
+    _actual=$(sha256_of "$TARGET_PATH") ||
+        die 7 "could not compute the SHA-256 of '$TARGET_PATH'"
+    if [ "$_actual" = "$NEW_SHA" ]; then
+        if [ "$FORCE" != true ]; then
             info "$PROGRAM $VERSION is already installed at $TARGET_PATH"
             result "$PROGRAM $VERSION is already installed at $TARGET_PATH"
-            cleanup
-            trap - EXIT
             exit 0
         fi
-        if [ "$_recognised" = true ]; then
-            info "replacing existing installation ($PROGRAM $_existing_version) with $PROGRAM $VERSION"
-        elif [ "$FORCE" != true ]; then
-            die 7 "refusing to overwrite '$TARGET_PATH' (not a recognised $PROGRAM binary); set OPENDUMPER_FORCE=1 to overwrite"
-        fi
+        info "reinstalling $PROGRAM $VERSION at $TARGET_PATH"
+        return
     fi
+
+    if read_metadata "$_actual"; then
+        info "existing installation: $PROGRAM $META_VERSION (metadata hash verified)"
+        info "updating to $PROGRAM $VERSION"
+        return
+    fi
+
+    if [ "$FORCE" != true ]; then
+        die 7 "refusing to overwrite '$TARGET_PATH': its content is not the verified $VERSION binary and no valid install metadata matches it; set OPENDUMPER_FORCE=1 (also required once to migrate a manual install)"
+    fi
+    info "OPENDUMPER_FORCE=1: replacing '$TARGET_PATH' without executing it"
+}
+
+run_binary_check() { # binary [args...]
+    _bin=$1
+    shift
+    _check_out=$TMP_DIR/binary-check.out
+    if "$TIMEOUT_CMD" -k "$CHECK_KILL_AFTER" "$CHECK_TIMEOUT" "$_bin" "$@" \
+        >"$_check_out" 2>&1; then
+        _check_rc=0
+    else
+        _check_rc=$?
+    fi
+    BINARY_OUTPUT=$(head -n 1 "$_check_out" 2>/dev/null | head -c 200 |
+        tr -d '\000-\010\013\014\016-\037\177' || true)
+    case $_check_rc in
+        0) return 0 ;;
+        124|137)
+            BINARY_OUTPUT="timed out after ${CHECK_TIMEOUT}s"
+            return 1
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+rollback_install() { # reason
+    if [ -n "$BACKUP" ]; then
+        if mv_target "$BACKUP" "$TARGET_PATH"; then
+            BACKUP=
+            TARGET_REPLACED=0
+            die 9 "$1; the previous binary was restored"
+        fi
+        die 9 "$1; could not restore, the previous binary is kept at $BACKUP"
+    fi
+    if rm -f -- "$TARGET_PATH"; then
+        TARGET_REPLACED=0
+        die 9 "$1; the new binary was removed"
+    fi
+    die 9 "$1; could not remove the new binary at $TARGET_PATH"
 }
 
 install_binary() {
-    [ -d "$INSTALL_DIR" ] || mkdir -p "$INSTALL_DIR" ||
-        die 7 "could not create the install directory '$INSTALL_DIR'"
-    [ -w "$INSTALL_DIR" ] || die 7 "the install directory '$INSTALL_DIR' is not writable"
-
     STAGED=$(mktemp "$INSTALL_DIR/.$PROGRAM.XXXXXX") ||
         die 7 "could not create a temporary file in '$INSTALL_DIR'"
     cp -- "$SOURCE_BINARY" "$STAGED" || die 7 "could not copy the binary to '$STAGED'"
     chmod 0755 "$STAGED" || die 7 "could not make the staged binary executable"
 
-    _staged_version=$("$STAGED" --version 2>&1) ||
-        die 9 "the staged binary could not run: $_staged_version"
-    [ "$_staged_version" = "$PROGRAM $VERSION" ] ||
-        die 9 "the staged binary reports '$_staged_version', expected '$PROGRAM $VERSION'"
-    "$STAGED" --help >/dev/null 2>&1 ||
-        die 9 "the staged binary failed '--help'"
+    if ! run_binary_check "$STAGED" --version; then
+        die 9 "the staged binary failed '--version' ($BINARY_OUTPUT)"
+    fi
+    [ "$BINARY_OUTPUT" = "$PROGRAM $VERSION" ] ||
+        die 9 "the staged binary reports '$BINARY_OUTPUT', expected '$PROGRAM $VERSION'"
+    if ! run_binary_check "$STAGED" --help; then
+        die 9 "the staged binary failed '--help' ($BINARY_OUTPUT)"
+    fi
 
     if [ -e "$TARGET_PATH" ]; then
         _backup=$(mktemp "$INSTALL_DIR/.$PROGRAM.backup.XXXXXX") ||
@@ -501,50 +655,58 @@ install_binary() {
                 die 7 "could not back up the existing binary"
             fi
         fi
-        # Only publish the backup once it is complete: cleanup() must never
-        # restore a partial copy over the existing binary.
         BACKUP=$_backup
-        RESTORE_BACKUP=1
     fi
 
-    if ! mv -f -- "$STAGED" "$TARGET_PATH"; then
-        # rename(2) failed, so the existing target is still intact.
+    # Re-check immediately before the rename (CR-06). The lock excludes other
+    # installer processes, not arbitrary processes of the same user.
+    if [ -L "$TARGET_PATH" ] || [ -d "$TARGET_PATH" ]; then
+        die 7 "'$TARGET_PATH' changed to a link or directory during installation"
+    fi
+    if [ -z "$BACKUP" ] && [ -e "$TARGET_PATH" ]; then
+        die 7 "'$TARGET_PATH' appeared during installation"
+    fi
+
+    if ! mv_target "$STAGED" "$TARGET_PATH"; then
         if [ -n "$BACKUP" ]; then
             rm -f -- "$BACKUP" 2>/dev/null || warn "could not remove the backup file $BACKUP"
             BACKUP=
-            RESTORE_BACKUP=0
         fi
         die 7 "could not replace '$TARGET_PATH'"
     fi
     STAGED=
+    TARGET_REPLACED=1
 
-    _installed=$("$TARGET_PATH" --version 2>&1) || _installed=
-    if [ "$_installed" != "$PROGRAM $VERSION" ]; then
-        if [ -n "$BACKUP" ]; then
-            if mv -f -- "$BACKUP" "$TARGET_PATH"; then
-                BACKUP=
-                RESTORE_BACKUP=0
-                die 9 "post-install verification failed ('$_installed'); the previous binary was restored"
-            fi
-            die 9 "post-install verification failed ('$_installed'); could not restore, the previous binary is kept at $BACKUP"
-        fi
-        rm -f -- "$TARGET_PATH" || true
-        die 9 "post-install verification failed ('$_installed'); the new binary was removed"
+    if ! run_binary_check "$TARGET_PATH" --version; then
+        rollback_install "post-install verification failed ($BINARY_OUTPUT)"
     fi
-    # The new binary is verified: never let cleanup() restore the backup.
-    RESTORE_BACKUP=0
+    if [ "$BINARY_OUTPUT" != "$PROGRAM $VERSION" ]; then
+        rollback_install "post-install verification reports '$BINARY_OUTPUT', expected '$PROGRAM $VERSION'"
+    fi
+
+    INSTALL_COMMITTED=1
     if [ -n "$BACKUP" ]; then
         rm -f -- "$BACKUP" || warn "could not remove the backup file $BACKUP"
         BACKUP=
     fi
+    write_metadata
 }
 
 check_path() {
-    if printf '%s' "${PATH:-}" | awk -v want="$INSTALL_DIR" 'BEGIN { RS = ":" } $0 == want { found = 1 } END { exit !found }'; then
+    if printf '%s' "${PATH:-}" | awk -v want="$INSTALL_DIR" '
+        BEGIN { RS = ":" }
+        $0 == want { found = 1 }
+        END { exit !found }
+    '; then
         return
     fi
     warn "$INSTALL_DIR is not on PATH"
-    warn "add it yourself, for example: export PATH=\"$INSTALL_DIR:\$PATH\""
+    warn "add it yourself, for example: export PATH=$(shell_quote "$INSTALL_DIR"):\$PATH"
+}
+
+# Single-quoted shell word. Single quotes are the only character needing care.
+shell_quote() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
 dependency_hint() {
@@ -552,21 +714,11 @@ dependency_hint() {
     _like=${ID_LIKE:-}
     _ids=" $_id $_like "
     case $_ids in
-        *debian*|*ubuntu*)
-            printf 'sudo apt install cdrdao'
-            ;;
-        *fedora*|*rhel*|*centos*)
-            printf 'sudo dnf install cdrdao'
-            ;;
-        *arch*)
-            printf 'sudo pacman -S cdrdao'
-            ;;
-        *suse*)
-            printf 'sudo zypper install cdrdao'
-            ;;
-        *)
-            printf 'install cdrdao with your distribution package manager'
-            ;;
+        *debian*|*ubuntu*) printf 'sudo apt install cdrdao' ;;
+        *fedora*|*rhel*|*centos*) printf 'sudo dnf install cdrdao' ;;
+        *arch*) printf 'sudo pacman -S cdrdao' ;;
+        *suse*) printf 'sudo zypper install cdrdao' ;;
+        *) printf 'install cdrdao with your distribution package manager' ;;
     esac
 }
 
@@ -616,11 +768,17 @@ main() {
     resolve_version
 
     ASSET=$PROGRAM-$VERSION-$TARGET.tar.gz
-    check_existing_target
     if [ "$DRY_RUN" = true ]; then
+        if [ -d "$INSTALL_DIR" ]; then
+            _canonical=$(cd -P "$INSTALL_DIR" && pwd -P) && INSTALL_DIR=$_canonical
+            TARGET_PATH=$INSTALL_DIR/$PROGRAM
+        fi
         result "dry run: would install $PROGRAM $VERSION"
         result "dry run: asset https://github.com/$REPOSITORY/releases/download/v$VERSION/$ASSET"
         result "dry run: target $TARGET_PATH"
+        if [ -e "$TARGET_PATH" ] || [ -L "$TARGET_PATH" ]; then
+            result "dry run: target already exists; it was not executed or changed"
+        fi
         exit 0
     fi
 
@@ -628,6 +786,11 @@ main() {
         die 1 "could not create a temporary directory"
     download_and_verify
     validate_archive
+    NEW_SHA=$(sha256_of "$SOURCE_BINARY") ||
+        die 1 "could not compute the SHA-256 of the release binary"
+
+    acquire_lock
+    check_existing_target
     install_binary
 
     info "installed: $TARGET_PATH"

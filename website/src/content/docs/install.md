@@ -64,9 +64,14 @@ OPENDUMPER_DRY_RUN=1 sh install.sh
 
 ## Update, downgrade and reinstall
 
-Run the same command again. The installer replaces the binary atomically and
-keeps the existing one if downloading, verification or the staged binary check
-fails; if the post-install check fails, it restores the previous binary.
+Run the same command again. The installer identifies the existing file from its
+content hash and a small advisory metadata file (never by executing it), holds a
+per-directory lock, replaces the binary atomically and keeps the existing one if
+downloading, verification or the staged binary check fails; if the post-install
+check fails, it restores the previous binary.
+
+An installation made by hand, without metadata, is migrated with
+`OPENDUMPER_FORCE=1` once. After that, updates and downgrades work without it.
 
 ```sh
 # Update to the latest stable release
@@ -94,10 +99,12 @@ Add that line to your shell profile yourself if you want it permanently.
 
 ## Uninstall
 
-The installer writes only the binary, so uninstalling is a file removal:
+The installer writes the binary and a small metadata file, so uninstalling is a
+file removal:
 
 ```sh
-rm "$HOME/.local/bin/opendumper"
+rm "$HOME/.local/bin/opendumper" "$HOME/.local/bin/.opendumper.install"
+rm -f "$HOME/.local/bin/.opendumper.lock"
 ```
 
 If you installed to a custom directory, remove `$OPENDUMPER_INSTALL_DIR/opendumper`.
@@ -144,11 +151,12 @@ The installer is designed for non-interactive use: no prompts, no GUI, no
 idempotent, so retrying is safe.
 
 ```text
-0 success (including already installed)   5 release/asset/checksum missing
-1 unexpected error                        6 SHA-256 mismatch
-2 invalid usage or environment            7 install/permission/conflict
-3 unsupported OS or architecture          8 invalid or unsafe archive
-4 network or GitHub error                 9 binary verification failed
+0 success (including already installed)   6 SHA-256 mismatch
+1 unexpected error                        7 install/permission/conflict
+2 invalid usage or environment            8 invalid or unsafe archive
+3 unsupported OS or architecture          9 binary verification failed
+4 network or GitHub error                10 another install holds the lock
+5 release/asset/checksum missing
 ```
 
 The MCP server is **not implemented** in v0.1.0 (`opendumper mcp serve` returns
@@ -167,7 +175,8 @@ ships, the stdio configuration will be documented here and in the
 | `install directory ... not writable` (7) | Choose `OPENDUMPER_INSTALL_DIR` you can write to. |
 | `refusing to overwrite` (7) | A different file is at the target path. Keep it, or set `OPENDUMPER_FORCE=1` if you are sure. |
 | `invalid or unsafe archive` (8) | The archive failed validation. Do not retry with a modified archive; report it. |
-| binary verification failed (9) | Wrong glibc, corrupt binary or wrong architecture. Before replacement the existing installation is unchanged; after replacement the installer restores the backup, or reports where the backup was kept. |
+| binary verification failed (9) | Wrong glibc, corrupt binary, a hang (20 s limit) or wrong architecture. Before replacement the existing installation is unchanged; after replacement the installer restores the backup, or reports where the backup was kept. |
+| another installation holds the lock (10) | Another `install.sh` is using the same install directory. Retry when it finishes; the lock is released automatically even after a crash. |
 
 ## Security
 
@@ -177,8 +186,19 @@ ships, the stdio configuration will be documented here and in the
   extraction, and installation is aborted if it is missing or mismatched.
 - Archives are inspected before extraction: absolute paths, `..` traversal,
   links, devices and unexpected top-level entries are rejected.
-- The binary is staged next to the target and only replaces it after
-  `--version` and `--help` succeed.
+- The existing target is **never executed**, even with `OPENDUMPER_FORCE=1` or in
+  a dry run. It is identified by SHA-256 and metadata whose hash is checked
+  against the actual file.
+- The binary is staged next to the target and only replaces it after bounded
+  (`timeout`) `--version` and `--help` checks. A per-directory `flock` serialises
+  concurrent installs.
+- The installer writes the binary plus advisory metadata
+  (`.opendumper.install`) and leaves an empty `.opendumper.lock`.
+
+`curl | sh` detects HTTP errors through `curl -f`, but a connection cut in the
+middle of the transfer cannot be detected completely: the shell stops on a
+syntax error, but a cut at a command boundary may run a prefix of the script.
+For important environments, download, read and then run it.
 
 SHA-256 verification confirms integrity against the published checksum; it does
 not independently prove who published the release. Cryptographic signatures,

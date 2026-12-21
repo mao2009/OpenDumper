@@ -64,6 +64,14 @@ description: "OpenDumper v0.1.0 で検証済みのプラットフォーム、ド
 | MCP サーバー、GUI | 未実装 / 未決定。 |
 | SCSI リプレイ | 未実装 (Owner 承認済みの延期)。 |
 
+## プラットフォーム対応
+
+現在の正式対応は **Linux x86_64 (glibc)** で、インストーラーも同じ範囲です。Linux First は
+Linux Only を意味しません。Linux ARM64、Linux musl、Windows WSL2、Windows ネイティブ、macOS は
+バックログ上の設計目標であり、対応済み・検証済みではありません。期限は約束しません。
+WSL2 はファイル変換・解析と物理ドライブアクセスを別々に評価します。方針はリポジトリの
+`docs/platform-support.md` を参照してください。
+
 ## v0.1.0 で検証済みのこと
 
 - PCE の Mixed Mode 媒体と PS1 のデータのみ媒体について、基本的な吸い出し、プラットフォーム識別、

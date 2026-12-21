@@ -95,6 +95,7 @@ The CLI supports `--json` for machine-readable output. Image-format selection
 - [Quality gates](docs/quality-gates.md)
 - [Distribution](docs/distribution.md)
 - [Installation](docs/installation.md)
+- [Platform support policy](docs/platform-support.md)
 - [Release procedure](docs/release.md)
 - [v0.1.0 release notes](docs/release-notes-v0.1.0.md)
 - [Open questions and Owner decisions](docs/open-questions.md)

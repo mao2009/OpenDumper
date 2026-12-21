@@ -10,15 +10,18 @@ No network access is required. Run with:
     python3 -m unittest discover -s tools/installer/tests -p 'test_*.py'
 """
 
+import fcntl
 import hashlib
 import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -37,7 +40,7 @@ fmt = None
 url = None
 value_options = {{
     "--proto", "--proto-redir", "--connect-timeout", "--max-time",
-    "--retry", "--retry-delay",
+    "--retry", "--retry-delay", "--max-filesize",
 }}
 i = 0
 while i < len(args):
@@ -212,11 +215,11 @@ class InstallerTest(unittest.TestCase):
             "asset_name": asset,
         }
 
-    def compile_binary(self, version):
+    def compile_binary(self, version, salt="release"):
         if shutil.which("cc") is None:
             self.skipTest("cc is required to build the ELF fixture")
-        source = self.tmp / f"fixture-{version}.c"
-        output = self.tmp / f"fixture-{version}"
+        source = self.tmp / f"fixture-{version}-{salt}.c"
+        output = self.tmp / f"fixture-{version}-{salt}"
         source.write_text(
             "#include <stdio.h>\n"
             "#include <stdlib.h>\n"
@@ -228,6 +231,7 @@ class InstallerTest(unittest.TestCase):
             '        puts("opendumper ' + version + '"); return 0;\n'
             "    }\n"
             '    if (argc > 1 && strcmp(argv[1], "--help") == 0) { puts("usage"); return 0; }\n'
+            "    if (argc > 100) puts(\"FIXTURE-SALT-' + salt + '\");\n"
             "    return 0;\n"
             "}\n",
             encoding="utf-8",
@@ -311,11 +315,31 @@ class InstallerTest(unittest.TestCase):
     def existing_binary(self, version="0.0.9"):
         # A real ELF executable: the installer only executes a target that
         # starts with the ELF magic, never an arbitrary script.
-        data = self.compile_binary(version)
+        data = self.compile_binary(version, salt="existing")
         self.install_dir.mkdir(parents=True, exist_ok=True)
         self.target.write_bytes(data)
         self.target.chmod(0o755)
         return self.target
+
+    def metadata_text(self, version, digest, asset=None):
+        asset = asset or f"opendumper-{version}-{TARGET_TRIPLE}.tar.gz"
+        return (
+            "schema=1\n"
+            f"version={version}\n"
+            f"sha256={digest}\n"
+            f"asset={asset}\n"
+        )
+
+    def write_metadata(self, version, digest=None):
+        self.install_dir.mkdir(parents=True, exist_ok=True)
+        if digest is None:
+            digest = hashlib.sha256(self.target.read_bytes()).hexdigest()
+        path = self.install_dir / ".opendumper.install"
+        path.write_text(self.metadata_text(version, digest), encoding="utf-8")
+        return path
+
+    def metadata_path(self):
+        return self.install_dir / ".opendumper.install"
 
     def requested_lines(self):
         if not self.log.exists():
@@ -334,7 +358,12 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(output, f"opendumper {version}")
 
     def assert_no_staging_left(self):
-        leftovers = list(self.install_dir.glob(".opendumper.*")) if self.install_dir.exists() else []
+        persistent = {".opendumper.install", ".opendumper.lock"}
+        leftovers = [
+            path
+            for path in (self.install_dir.glob(".opendumper.*") if self.install_dir.exists() else [])
+            if path.name not in persistent
+        ]
         self.assertEqual(leftovers, [])
 
     def assert_no_temp_left(self):
@@ -375,27 +404,30 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_target_version("0.1.0")
 
-    def test_rerun_same_version_is_idempotent_and_skips_download(self):
+    def test_rerun_same_version_is_idempotent(self):
         self.setup_release()
         first = self.run_installer()
         self.assertEqual(first.returncode, 0, first.stderr)
-        self.log.unlink()
+        before = self.target.read_bytes()
         second = self.run_installer()
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("already installed", second.stdout)
-        self.assertNotIn(self.release_urls("0.1.0")["asset"], self.requested_urls())
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_no_staging_left()
 
     def test_updates_an_existing_installation(self):
         self.existing_binary("0.0.9")
+        self.write_metadata("0.0.9")
         self.setup_release(version="0.1.0")
         result = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_target_version("0.1.0")
-        self.assertIn("replacing existing installation", result.stderr)
+        self.assertIn("updating to opendumper 0.1.0", result.stderr)
         self.assert_no_staging_left()
 
     def test_explicit_downgrade(self):
         self.existing_binary("0.1.0")
+        self.write_metadata("0.1.0")
         self.setup_release(version="0.0.9")
         result = self.run_installer(env={"OPENDUMPER_VERSION": "0.0.9"})
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -427,7 +459,7 @@ class InstallerTest(unittest.TestCase):
         self.setup_release()
         result = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f'export PATH="{self.install_dir}:$PATH"', result.stderr)
+        self.assertIn(f"export PATH='{self.install_dir}':$PATH", result.stderr)
 
     def test_no_path_warning_when_install_dir_is_on_path(self):
         self.setup_release()
@@ -704,6 +736,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_failed_staged_verification_keeps_the_existing_binary(self):
         self.existing_binary("0.0.9")
+        self.write_metadata("0.0.9")
         before = self.target.read_bytes()
         self.setup_release(script=binary_script("0.1.0", version_ok=False))
         result = self.run_installer()
@@ -713,6 +746,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_failed_help_verification_keeps_the_existing_binary(self):
         self.existing_binary("0.0.9")
+        self.write_metadata("0.0.9")
         before = self.target.read_bytes()
         self.setup_release(script=binary_script("0.1.0", help_ok=False))
         result = self.run_installer()
@@ -722,6 +756,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_post_install_verification_failure_restores_the_existing_binary(self):
         self.existing_binary("0.0.9")
+        self.write_metadata("0.0.9")
         before = self.target.read_bytes()
         # Runs from the temporary staging name, fails once installed as
         # `opendumper`, so only the post-replacement check can catch it.
@@ -742,6 +777,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_partial_backup_failure_never_replaces_the_existing_binary(self):
         self.existing_binary("0.0.9")
+        self.write_metadata("0.0.9")
         before = self.target.read_bytes()
         real_cp = shutil.which("cp")
         # Force the cp fallback (ln fails) and make the backup copy fail after
@@ -842,6 +878,327 @@ class InstallerTest(unittest.TestCase):
         result = self.run_installer()
         self.assertEqual(result.returncode, 8, result.stderr)
         self.assertIn("unexpected entry", result.stderr)
+
+
+    # --- CR-01 / CR-03: identification without execution ------------------
+
+    def test_unknown_elf_is_not_executed(self):
+        self.existing_binary("0.0.9")
+        marker = self.tmp / "unknown-elf-executed"
+        self.setup_release()
+        result = self.run_installer(env={"FIXTURE_MARKER": str(marker)})
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertFalse(marker.exists(), "an unknown existing ELF must not be executed")
+        self.assertIn("refusing to overwrite", result.stderr)
+
+    def test_version_spoofing_elf_is_not_trusted(self):
+        # It prints the requested version, but its hash is not the release one.
+        self.existing_binary("0.1.0")
+        marker = self.tmp / "spoof-executed"
+        self.setup_release()
+        result = self.run_installer(env={"FIXTURE_MARKER": str(marker)})
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertFalse(marker.exists(), "a version string alone must not identify an install")
+
+    def test_force_does_not_execute_an_unknown_elf(self):
+        self.existing_binary("0.0.9")
+        marker = self.tmp / "force-executed"
+        self.setup_release(script=binary_script("0.1.0"))
+        result = self.run_installer(env={"OPENDUMPER_FORCE": "1", "FIXTURE_MARKER": str(marker)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(marker.exists(), "FORCE must not execute the existing binary either")
+        self.assert_target_version("0.1.0")
+
+    def test_modified_same_version_is_not_treated_as_installed(self):
+        self.existing_binary("0.0.9")
+        # Metadata claims the same version but a different content hash.
+        self.write_metadata("0.0.9", "f" * 64)
+        self.setup_release()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertIn("refusing to overwrite", result.stderr)
+
+    def test_corrupt_metadata_is_not_trusted(self):
+        self.existing_binary("0.0.9")
+        self.install_dir.mkdir(parents=True, exist_ok=True)
+        self.metadata_path().write_text(
+            "schema=1\nversion=0.0.9\nsha256=not-a-hash\nasset=x\n", encoding="utf-8"
+        )
+        self.setup_release()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 7, result.stderr)
+
+    def test_missing_metadata_for_a_different_version_needs_force(self):
+        self.existing_binary("0.0.9")
+        self.setup_release()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertIn("OPENDUMPER_FORCE=1", result.stderr)
+
+    def test_genuine_binary_is_recognised_without_metadata(self):
+        self.existing_binary("0.1.0")
+        # Make the existing content exactly the release binary.
+        archive_binary = self.compile_binary("0.1.0")
+        self.target.write_bytes(archive_binary)
+        self.target.chmod(0o755)
+        self.setup_release()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("already installed", result.stdout)
+
+    def test_metadata_is_written_and_matches_the_binary(self):
+        self.setup_release()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        metadata = self.metadata_path().read_text(encoding="utf-8")
+        self.assertIn("schema=1\n", metadata)
+        self.assertIn("version=0.1.0\n", metadata)
+        digest = hashlib.sha256(self.target.read_bytes()).hexdigest()
+        self.assertIn(f"sha256={digest}\n", metadata)
+
+    # --- CR-02: locking ---------------------------------------------------
+
+    def test_lock_blocks_a_concurrent_install_and_recovers(self):
+        self.setup_release()
+        self.install_dir.mkdir(parents=True)
+        lock_path = self.install_dir / ".opendumper.lock"
+        with open(lock_path, "w", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            blocked = self.run_installer()
+            self.assertEqual(blocked.returncode, 10, blocked.stderr)
+            self.assertIn("another opendumper installation is running", blocked.stderr)
+            self.assertFalse(self.target.exists())
+        recovered = self.run_installer()
+        self.assertEqual(recovered.returncode, 0, recovered.stderr)
+        self.assert_target_version("0.1.0")
+
+    def test_lock_blocks_concurrent_update_and_downgrade(self):
+        self.existing_binary("0.1.0")
+        self.write_metadata("0.1.0")
+        self.setup_release(version="0.0.9")
+        self.install_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = self.install_dir / ".opendumper.lock"
+        with open(lock_path, "w", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            blocked = self.run_installer(env={"OPENDUMPER_VERSION": "0.0.9"})
+            self.assertEqual(blocked.returncode, 10, blocked.stderr)
+        done = self.run_installer(env={"OPENDUMPER_VERSION": "0.0.9"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assert_target_version("0.0.9")
+
+    # --- CR-04: signals ---------------------------------------------------
+
+    def hanging_binary(self, version="0.1.0"):
+        return (
+            "#!/bin/sh\n"
+            'case "$0" in */opendumper) touch "$FIXTURE_MARKER"; while [ -e "$FIXTURE_WAIT" ]; do sleep 0.1; done ;; esac\n'
+            'case "${1:-}" in\n'
+            f'  --version) echo "opendumper {version}" ;;\n'
+            "  --help) exit 0 ;;\n"
+            "esac\n"
+        )
+
+    def popen_installer(self, env):
+        self.config.write_text(json.dumps(self.responses), encoding="utf-8")
+        return subprocess.Popen(
+            ["sh", str(INSTALLER)],
+            cwd=self.tmp,
+            env=self.env(**env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+
+    def wait_for(self, path):
+        for _ in range(200):
+            if path.exists():
+                return
+            time.sleep(0.02)
+        self.fail(f"{path} was not created in time")
+
+    def test_signal_after_first_install_removes_the_unverified_binary(self):
+        marker = self.tmp / "post-replace"
+        wait_file = self.tmp / "post-replace-wait"
+        wait_file.touch()
+        self.setup_release(script=self.hanging_binary())
+        process = self.popen_installer(
+            {"FIXTURE_MARKER": str(marker), "FIXTURE_WAIT": str(wait_file)}
+        )
+        self.addCleanup(lambda: process.poll() is None and os.killpg(process.pid, signal.SIGKILL))
+        self.wait_for(marker)
+        os.killpg(process.pid, signal.SIGTERM)
+        wait_file.unlink()
+        process.wait(timeout=30)
+        self.assertEqual(process.returncode, 143)
+        self.assertFalse(self.target.exists())
+        self.assert_no_staging_left()
+
+    def test_signals_during_update_restore_the_previous_binary(self):
+        for signum in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+            with self.subTest(signal=signum):
+                shutil.rmtree(self.install_dir, ignore_errors=True)
+                self.existing_binary("0.0.9")
+                self.write_metadata("0.0.9")
+                before = self.target.read_bytes()
+                marker = self.tmp / f"post-replace-{signum}"
+                wait_file = self.tmp / f"post-replace-wait-{signum}"
+                wait_file.touch()
+                self.setup_release(script=self.hanging_binary())
+                process = self.popen_installer(
+                    {"FIXTURE_MARKER": str(marker), "FIXTURE_WAIT": str(wait_file)}
+                )
+                self.addCleanup(
+                    lambda p=process: p.poll() is None and os.killpg(p.pid, signal.SIGKILL)
+                )
+                self.wait_for(marker)
+                os.killpg(process.pid, signum)
+                wait_file.unlink()
+                process.wait(timeout=30)
+                self.assertEqual(process.returncode, 128 + signum)
+                self.assertEqual(self.target.read_bytes(), before)
+                self.assert_no_staging_left()
+
+    # --- CR-05: bounded binary execution ----------------------------------
+
+    def add_short_timeout_shim(self):
+        real = shutil.which("timeout")
+        (self.shim / "timeout").write_text(
+            "#!/bin/sh\n"
+            '[ "$1" = "-k" ] && { shift; shift; }\n'
+            "shift\n"
+            f'exec "{real}" -k 1 1 "$@"\n',
+            encoding="utf-8",
+        )
+        (self.shim / "timeout").chmod(0o755)
+
+    def test_version_check_hang_is_bounded(self):
+        self.add_short_timeout_shim()
+        self.setup_release(script="#!/bin/sh\nsleep 60\n")
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 9, result.stderr)
+        self.assertIn("timed out", result.stderr)
+
+    def test_help_check_hang_is_bounded(self):
+        self.add_short_timeout_shim()
+        self.setup_release(
+            script=(
+                "#!/bin/sh\n"
+                'case "${1:-}" in\n'
+                '  --version) echo "opendumper 0.1.0" ;;\n'
+                "  --help) sleep 60 ;;\n"
+                "esac\n"
+            )
+        )
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 9, result.stderr)
+        self.assertIn("timed out", result.stderr)
+
+    # --- CR-07: required tools --------------------------------------------
+
+    def test_missing_required_tool_is_reported(self):
+        (self.tools / "head").unlink()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("required tool 'head'", result.stderr)
+
+    # --- CR-08: PATH guidance is safe to copy -----------------------------
+
+    def test_path_guidance_is_safe_for_special_characters(self):
+        marker = self.tmp / "path-guidance-executed"
+        weird = self.tmp / f"weird'$(touch {marker})`id`\\dir"
+        self.setup_release()
+        result = self.run_installer(env={"OPENDUMPER_INSTALL_DIR": str(weird)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        line = next(line for line in result.stderr.splitlines() if "export PATH=" in line)
+        word = line.split("export PATH=", 1)[1].rsplit(":$PATH", 1)[0]
+        evaluated = subprocess.check_output(["sh", "-c", f"printf '%s' {word}"], text=True)
+        self.assertEqual(evaluated, str(weird))
+        self.assertFalse(marker.exists(), "the quoted guidance must not expand command substitutions")
+
+    # --- CR-02 / CR-06: rollback failure ----------------------------------
+
+    def test_failed_restore_reports_the_backup_path_and_keeps_it(self):
+        self.existing_binary("0.0.9")
+        self.write_metadata("0.0.9")
+        old = self.target.read_bytes()
+        real_mv = shutil.which("mv")
+        (self.shim / "mv").write_text(
+            "#!/bin/sh\n"
+            'for arg in "$@"; do\n'
+            "  case $arg in *.opendumper.backup.*) exit 1 ;; esac\n"
+            "done\n"
+            f'exec "{real_mv}" "$@"\n',
+            encoding="utf-8",
+        )
+        (self.shim / "mv").chmod(0o755)
+        script = (
+            "#!/bin/sh\n"
+            'case "$0" in */opendumper) exit 1 ;; esac\n'
+            'case "${1:-}" in --version) echo "opendumper 0.1.0" ;; --help) exit 0 ;; esac\n'
+        )
+        self.setup_release(script=script)
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 9, result.stderr)
+        self.assertIn("could not restore", result.stderr)
+        backups = [path for path in self.install_dir.glob(".opendumper.backup.*")]
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), old)
+
+
+    # --- archive edge cases (PAX, duplicates, redirects) ------------------
+
+    def test_pax_path_override_is_rejected(self):
+        import tarfile as _tarfile
+        top = f"opendumper-0.1.0-{TARGET_TRIPLE}"
+        path = self.tmp / "pax.tar.gz"
+        with _tarfile.open(path, "w:gz", format=_tarfile.PAX_FORMAT) as archive:
+            data = b"#!/bin/sh\nexit 0\n"
+            info = _tarfile.TarInfo(f"{top}/bin/opendumper")
+            info.size = len(data)
+            info.mode = 0o755
+            info.pax_headers = {"path": "../evil"}
+            archive.addfile(info, io.BytesIO(data))
+        self.setup_release()
+        release = self.release_urls("0.1.0")
+        sums = self.tmp / "SHA256SUMS-pax"
+        sums.write_text(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {release['asset_name']}\n")
+        self.responses[release["sums"]] = {"status": 200, "file": str(sums)}
+        self.responses[release["asset"]] = {"status": 200, "file": str(path)}
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 8, result.stderr)
+        self.assertFalse((self.tmp / "evil").exists())
+
+    def test_duplicate_archive_entries_are_rejected(self):
+        import tarfile as _tarfile
+        top = f"opendumper-0.1.0-{TARGET_TRIPLE}"
+        path = self.tmp / "duplicate.tar.gz"
+        with _tarfile.open(path, "w:gz") as archive:
+            for _ in range(2):
+                data = b"#!/bin/sh\nexit 0\n"
+                info = _tarfile.TarInfo(f"{top}/bin/opendumper")
+                info.size = len(data)
+                info.mode = 0o755
+                archive.addfile(info, io.BytesIO(data))
+        self.setup_release()
+        release = self.release_urls("0.1.0")
+        sums = self.tmp / "SHA256SUMS-duplicate"
+        sums.write_text(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {release['asset_name']}\n")
+        self.responses[release["sums"]] = {"status": 200, "file": str(sums)}
+        self.responses[release["asset"]] = {"status": 200, "file": str(path)}
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 8, result.stderr)
+        self.assertIn("duplicate entries", result.stderr)
+
+    def test_pinned_release_redirected_elsewhere_is_rejected(self):
+        path = f"/releases/tag/v0.1.0"
+        self.responses[f"{RELEASE_BASE}{path}"] = {
+            "status": 200,
+            "effective": f"{RELEASE_BASE}/tag/v9.9.9",
+        }
+        result = self.run_installer(env={"OPENDUMPER_VERSION": "0.1.0"})
+        self.assertEqual(result.returncode, 5, result.stderr)
 
 
 if __name__ == "__main__":
