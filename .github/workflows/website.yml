@@ -3,29 +3,20 @@ name: Website
 # PR-time verification for the website (Issue #49). This workflow never
 # deploys: it only checks, generates and builds, and uploads the result as a
 # short-lived artifact. Deployment lives in pages.yml, which runs on main only.
+#
+# The aggregate job is the stable required check named "Website" (CR-01). It
+# runs for every pull request, even when nothing website-related changed, so a
+# required status check can never stay pending forever. The `changes` job
+# classifies the diff; detection errors count as "relevant" and run the full
+# verification instead of silently skipping it.
+#
+# Actions are pinned to immutable commit SHAs (CR-04); the trailing comment
+# records the source tag or branch.
 
 on:
   pull_request:
-    paths:
-      - website/**
-      - crates/**
-      - crates/opendumper-cli/**
-      - docs/**
-      - CHANGELOG.md
-      - Cargo.toml
-      - Cargo.lock
-      - .github/workflows/website.yml
   push:
     branches: [main]
-    paths:
-      - website/**
-      - crates/**
-      - crates/opendumper-cli/**
-      - docs/**
-      - CHANGELOG.md
-      - Cargo.toml
-      - Cargo.lock
-      - .github/workflows/website.yml
   workflow_dispatch:
 
 permissions:
@@ -36,24 +27,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  website:
-    name: Website (check, generate, build)
+  changes:
+    name: Classify changed files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.classify.outputs.relevant }}
+      reason: ${{ steps.classify.outputs.reason }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed files
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          bash website/scripts/ci/relevance.sh detect "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" \
+            | tee -a "$GITHUB_OUTPUT"
+      - name: Record classification
+        env:
+          RELEVANT: ${{ steps.classify.outputs.relevant }}
+          REASON: ${{ steps.classify.outputs.reason }}
+        run: |
+          echo "Website relevance: ${RELEVANT} (${REASON})" >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: Verify website
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a15d269cd4658e1107c09f1fabf4cbd7bd1f308a # v4.4.0
         with:
           version: 12.30.1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: website/pnpm-lock.yaml
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.100.1"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - name: Install website dependencies
         working-directory: website
         run: pnpm install --frozen-lockfile
@@ -87,8 +111,31 @@ jobs:
         working-directory: website
         run: pnpm check:ai
       - name: Upload built site
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: website-dist
           path: website/dist
           retention-days: 7
+
+  # Stable required status check. It always runs and fails closed: a failed
+  # detection job, a missing relevance output or an unsuccessful verify job
+  # (when verification was needed) can never report success.
+  website:
+    name: Website
+    needs: [changes, verify]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Decide aggregate result
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RELEVANT: ${{ needs.changes.outputs.relevant }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          set -euo pipefail
+          bash website/scripts/ci/aggregate.sh "$CHANGES_RESULT" "$RELEVANT" "$VERIFY_RESULT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
