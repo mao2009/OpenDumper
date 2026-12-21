@@ -29,7 +29,7 @@ test('normalizeBase keeps the path and adds a trailing slash', () => {
 test('request list covers 12 English and 12 Japanese pages plus the artifacts', () => {
   const entries = requestPaths();
   assert.equal(PAGE_SLUGS.length, 12);
-  assert.equal(entries.filter((entry) => entry.kind === 'html').length, 24);
+  assert.equal(entries.filter((entry) => entry.kind === 'html').length, 25);
   assert.ok(entries.some((entry) => entry.label === '/'));
   assert.ok(entries.some((entry) => entry.label === '/ja/'));
   for (const name of ['cli', 'mcp', 'version', 'releases']) {
@@ -38,7 +38,10 @@ test('request list covers 12 English and 12 Japanese pages plus the artifacts', 
   for (const file of ['llms.txt', 'llms-full.txt', 'sitemap-index.xml']) {
     assert.ok(entries.some((entry) => entry.path === file));
   }
-  assert.ok(entries.some((entry) => entry.kind === 'missing' && entry.path === '404.html'));
+  assert.ok(entries.some((entry) => entry.kind === 'html' && entry.path === '404.html'));
+  assert.ok(
+    entries.some((entry) => entry.kind === 'missing' && entry.path === 'this-page-does-not-exist-check/'),
+  );
   assert.equal(
     new Set(entries.map((entry) => entry.path)).size,
     entries.length,
@@ -151,4 +154,124 @@ test('a failed request is recorded and the remaining entries are still checked',
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8' };
+
+function htmlResponse(body = '<!doctype html><title>page</title>', status = 200) {
+  return new Response(body, { status, headers: HTML_HEADERS });
+}
+
+function isMissingUrl(url) {
+  return url.includes('this-page-does-not-exist-check/');
+}
+
+function is404Page(url) {
+  return url.endsWith('/404.html');
+}
+
+// Runs the whole check against a mocked fetch. `handler` receives the request
+// URL and returns a Response (or throws to simulate a network failure).
+async function checkWithFetch(handler) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => handler(String(url));
+  try {
+    const { results } = await checkPublished(
+      parseArgs(['--delay', '0', '--retries', '0', '--max-requests', '1000']),
+    );
+    return results;
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+function findResult(results, label) {
+  const result = results.find((entry) => entry.label === label);
+  assert.ok(result, `missing result for ${label}`);
+  return result;
+}
+
+test('a normal page served with HTTP 200 passes', async () => {
+  const results = await checkWithFetch(() => htmlResponse());
+  const result = findResult(results, '/');
+  assert.equal(result.ok, true, result.problems.join('; '));
+  assert.equal(result.status, 200);
+});
+
+test('/404.html served with HTTP 200 passes', async () => {
+  const results = await checkWithFetch(() => htmlResponse('<!doctype html><title>404</title>'));
+  const result = findResult(results, '/404.html');
+  assert.equal(result.ok, true, result.problems.join('; '));
+  assert.equal(result.status, 200);
+});
+
+test('a deliberately missing URL served with HTTP 404 passes', async () => {
+  const results = await checkWithFetch((url) =>
+    isMissingUrl(url) ? htmlResponse('not found', 404) : htmlResponse(),
+  );
+  const result = findResult(results, '/this-page-does-not-exist-check/');
+  assert.equal(result.ok, true, result.problems.join('; '));
+  assert.equal(result.status, 404);
+});
+
+test('/404.html served with HTTP 404 fails', async () => {
+  const results = await checkWithFetch((url) => (is404Page(url) ? htmlResponse('not found', 404) : htmlResponse()));
+  const result = findResult(results, '/404.html');
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join('; '), /expected 200, got 404/);
+});
+
+test('a missing URL answered with HTTP 200 fails as a soft 404', async () => {
+  const results = await checkWithFetch(() => htmlResponse());
+  const result = findResult(results, '/this-page-does-not-exist-check/');
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join('; '), /expected 404, got 200/);
+});
+
+test('a normal page served with HTTP 404 fails', async () => {
+  const results = await checkWithFetch((url) =>
+    url.endsWith('/download/') ? htmlResponse('not found', 404) : htmlResponse(),
+  );
+  const result = findResult(results, '/download/');
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join('; '), /expected 200, got 404/);
+});
+
+test('an HTTP 500 response fails', async () => {
+  const results = await checkWithFetch((url) =>
+    url.endsWith('/download/') ? htmlResponse('server error', 500) : htmlResponse(),
+  );
+  const result = findResult(results, '/download/');
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join('; '), /expected 200, got 500/);
+});
+
+test('a network failure or timeout fails', async () => {
+  const results = await checkWithFetch((url) => {
+    if (url.endsWith('/download/')) throw new Error('request timed out');
+    return htmlResponse();
+  });
+  const result = findResult(results, '/download/');
+  assert.equal(result.ok, false);
+  assert.match(result.problems[0], /request timed out/);
+});
+
+test('an empty response body fails', async () => {
+  const results = await checkWithFetch((url) =>
+    url.endsWith('/download/') ? htmlResponse('   ') : htmlResponse(),
+  );
+  const result = findResult(results, '/download/');
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join('; '), /empty body/);
+});
+
+test('an invalid JSON artifact body fails', async () => {
+  const results = await checkWithFetch((url) =>
+    url.endsWith('/machine/cli.json')
+      ? new Response('not json', { status: 200, headers: { 'content-type': 'application/json' } })
+      : htmlResponse(),
+  );
+  const result = findResult(results, '/machine/cli.json');
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join('; '), /invalid JSON/);
 });
