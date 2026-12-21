@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "docs/cli.md §2",
+    "README.md"
+  ],
+  "known_unimplemented": [
+    {
+      "command": "opendumper dump",
+      "option": "--format",
+      "value": "chd",
+      "evidence": "commands.rs run_dump: ImageFormat::Chd calls not_implemented(\"dump --format chd\")."
+    },
+    {
+      "command": "opendumper inspect",
+      "option": "--drive",
+      "value": null,
+      "evidence": "commands.rs run_inspect: --drive calls not_implemented(\"inspect --drive\")."
+    }
+  ],
+  "statuses": {
+    "opendumper": {
+      "status": "partial",
+      "evidence": "Some subcommands are implemented and some are stubs; see docs/cli.md §2."
+    },
+    "opendumper doctor": {
+      "status": "implemented",
+      "evidence": "docs/cli.md §2: 実装済み; README status table: implemented."
+    },
+    "opendumper drives": {
+      "status": "implemented",
+      "evidence": "docs/cli.md §2: 実装済み (Linux); README status table: implemented."
+    },
+    "opendumper inspect": {
+      "status": "partial",
+      "evidence": "docs/cli.md §2: `inspect --input` は実装済み、`inspect --drive` はスタブ。"
+    },
+    "opendumper identify": {
+      "status": "not_implemented",
+      "evidence": "commands.rs returns NOT_IMPLEMENTED for `identify`; docs/cli.md §2 lists `identify --source` as スタブ; README lists `identify` as not implemented."
+    },
+    "opendumper plan": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ."
+    },
+    "opendumper dump": {
+      "status": "partial",
+      "evidence": "docs/cli.md §2/§8.1: `bin-toc` and `bin-cue` are implemented; `chd` returns NOT_IMPLEMENTED."
+    },
+    "opendumper status": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ."
+    },
+    "opendumper cancel": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ."
+    },
+    "opendumper resume": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ."
+    },
+    "opendumper verify": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ; README status table: NOT_IMPLEMENTED stub."
+    },
+    "opendumper compare": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ."
+    },
+    "opendumper convert": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ; README status table: NOT_IMPLEMENTED stub."
+    },
+    "opendumper report": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ."
+    },
+    "opendumper mcp": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: `mcp serve` はスタブ (Phase 1); README status table: MCP server not started."
+    },
+    "opendumper mcp serve": {
+      "status": "not_implemented",
+      "evidence": "docs/cli.md §2: スタブ (Phase 1); docs/mcp.md: MCP Server は未実装."
+    }
+  }
+}

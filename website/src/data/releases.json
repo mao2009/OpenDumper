@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "CHANGELOG.md",
+    "docs/release-notes-v0.1.0.md"
+  ],
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-21",
+      "tag": "v0.1.0",
+      "platform": "Linux x86_64",
+      "notes_url": "https://github.com/mao2009/OpenDumper/releases/tag/v0.1.0",
+      "release_notes": "https://github.com/mao2009/OpenDumper/blob/main/docs/release-notes-v0.1.0.md",
+      "assets": [
+        "opendumper-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
+        "SHA256SUMS"
+      ],
+      "checksums_file": "SHA256SUMS",
+      "not_provided": [
+        "deb package",
+        "rpm package",
+        "cryptographic signatures",
+        "SBOM",
+        "crates.io package",
+        "Windows build",
+        "macOS build",
+        "architectures other than x86_64"
+      ]
+    }
+  ]
+}

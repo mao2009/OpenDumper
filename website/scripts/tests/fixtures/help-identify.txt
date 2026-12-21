@@ -1,0 +1,9 @@
+Identify inserted media without dumping it
+
+Usage: opendumper identify [OPTIONS]
+
+Options:
+      --json             Emit machine-readable JSON instead of human text
+      --source <SOURCE>  Drive device path or image file [default: /dev/sr0]
+  -h, --help             Print help
+  -V, --version          Print version

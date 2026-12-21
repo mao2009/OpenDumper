@@ -1,0 +1,51 @@
+Read media and write one or more image formats
+
+Usage: opendumper dump [OPTIONS]
+
+Options:
+      --drive <DRIVE>
+          Drive device path
+
+          [default: /dev/sr0]
+
+      --json
+          Emit machine-readable JSON instead of human text
+
+      --format <FORMAT>
+          Image format to write (bin-toc, bin-cue; chd is not implemented)
+
+          Possible values:
+          - bin-toc: Raw data file plus a cdrdao TOC sheet
+          - bin-cue: Raw tracks plus a CUE sheet
+          - chd:     MAME Compressed Hunks of Data
+
+          [default: bin-toc]
+
+      --output <OUTPUT>
+          Output directory (must not exist)
+
+      --allow-root <PATH>
+          Trusted root(s) the output must be inside. Defaults to the current directory
+
+      --subchannel
+          Ask the drive for R-W subchannel data
+
+      --read-speed <READ_SPEED>
+          Read speed passed to the backend
+
+      --timeout-seconds <TIMEOUT_SECONDS>
+          Backend timeout in seconds
+
+          [default: 1800]
+
+      --cdrdao <CDRDAO>
+          Explicit cdrdao executable. Detected on PATH when omitted
+
+      --toc2cue <TOC2CUE>
+          Explicit toc2cue executable for CUE output. Detected on PATH when omitted
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

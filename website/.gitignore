@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.astro/
+pnpm-debug.log*
+.DS_Store
+
+# Generated build outputs. Sources of truth are the JSON under src/data/ and
+# the scripts under scripts/; run `pnpm generate:pages` / `pnpm generate:ai`.
+src/content/docs/cli-reference.md
+src/content/docs/mcp-reference.md
+src/content/docs/ja/cli-reference.md
+src/content/docs/ja/mcp-reference.md
+public/llms.txt
+public/llms-full.txt
+public/machine/

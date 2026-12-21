@@ -1,0 +1,8 @@
+Serve MCP over stdio
+
+Usage: opendumper mcp serve [OPTIONS]
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version

@@ -1,0 +1,38 @@
+{
+  "name": "opendumper-website",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "predev": "pnpm generate:pages",
+    "dev": "astro dev",
+    "build": "astro build",
+    "prebuild": "pnpm generate:pages && pnpm generate:ai",
+    "preview": "astro preview",
+    "check": "pnpm generate:pages && astro check",
+    "generate": "node scripts/generate.mjs",
+    "generate:pages": "node scripts/generate-pages.mjs",
+    "generate:ai": "node scripts/generate-ai.mjs",
+    "check:ai": "node scripts/check-ai.mjs",
+    "verify:docs": "node scripts/generate.mjs --check",
+    "test:scripts": "node --test \"scripts/tests/*.test.mjs\"",
+    "check:cli-status": "node scripts/check-cli-status.mjs",
+    "check:mcp-migration": "node scripts/check-mcp-migration.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "check:links": "node scripts/check-links.mjs",
+    "check:machine": "node scripts/check-machine.mjs",
+    "check:determinism": "node scripts/check-determinism.mjs",
+    "check:published": "node scripts/check-published.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.3",
+    "astro": "^7.5.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^6.0.3"
+  }
+}
