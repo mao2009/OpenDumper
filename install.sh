@@ -58,8 +58,14 @@ cleanup() {
         STAGED=
     fi
     if [ -n "$BACKUP" ]; then
-        rm -f -- "$BACKUP" 2>/dev/null || true
-        BACKUP=
+        # The target may already have been replaced by an unverified binary.
+        # Restore the previous one instead of discarding the only copy.
+        if mv -f -- "$BACKUP" "$TARGET_PATH" 2>/dev/null; then
+            BACKUP=
+        else
+            printf 'install.sh: warning: could not restore the previous binary; it remains at %s\n' "$BACKUP" >&2
+            BACKUP=
+        fi
     fi
     if [ -n "$TMP_DIR" ]; then
         rm -rf -- "$TMP_DIR" 2>/dev/null || true
@@ -109,7 +115,7 @@ Exit codes:
   1 unexpected error                        6 SHA-256 mismatch
   2 invalid usage or environment            7 install/permission/conflict
   3 unsupported OS or architecture          8 invalid or unsafe archive
-  4 network or GitHub error                 9 staged binary verification failed
+  4 network or GitHub error                 9 binary verification failed
 
 Documentation: https://mao2009.github.io/OpenDumper/install/
 EOF
@@ -482,8 +488,10 @@ install_binary() {
     if [ -e "$TARGET_PATH" ]; then
         BACKUP=$(mktemp "$INSTALL_DIR/.$PROGRAM.backup.XXXXXX") ||
             die 7 "could not create a backup file in '$INSTALL_DIR'"
-        ln -f -- "$TARGET_PATH" "$BACKUP" ||
-            die 7 "could not back up the existing binary"
+        if ! ln -f -- "$TARGET_PATH" "$BACKUP" 2>/dev/null; then
+            cp -p -- "$TARGET_PATH" "$BACKUP" ||
+                die 7 "could not back up the existing binary"
+        fi
     fi
 
     mv -f -- "$STAGED" "$TARGET_PATH" ||
@@ -493,21 +501,23 @@ install_binary() {
     _installed=$("$TARGET_PATH" --version 2>&1) || _installed=
     if [ "$_installed" != "$PROGRAM $VERSION" ]; then
         if [ -n "$BACKUP" ]; then
-            mv -f -- "$BACKUP" "$TARGET_PATH" || true
-            BACKUP=
-            die 9 "post-install verification failed ('$_installed'); the previous binary was restored"
+            if mv -f -- "$BACKUP" "$TARGET_PATH"; then
+                BACKUP=
+                die 9 "post-install verification failed ('$_installed'); the previous binary was restored"
+            fi
+            die 9 "post-install verification failed ('$_installed'); could not restore, the previous binary is kept at $BACKUP"
         fi
         rm -f -- "$TARGET_PATH" || true
         die 9 "post-install verification failed ('$_installed'); the new binary was removed"
     fi
     if [ -n "$BACKUP" ]; then
-        rm -f -- "$BACKUP"
+        rm -f -- "$BACKUP" || warn "could not remove the backup file $BACKUP"
         BACKUP=
     fi
 }
 
 check_path() {
-    if printf '%s\n' "${PATH:-}" | awk -v want="$INSTALL_DIR" 'BEGIN { RS = ":" } $0 == want { found = 1 } END { exit !found }'; then
+    if printf '%s' "${PATH:-}" | awk -v want="$INSTALL_DIR" 'BEGIN { RS = ":" } $0 == want { found = 1 } END { exit !found }'; then
         return
     fi
     warn "$INSTALL_DIR is not on PATH"

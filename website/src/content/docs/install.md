@@ -66,7 +66,7 @@ OPENDUMPER_DRY_RUN=1 sh install.sh
 
 Run the same command again. The installer replaces the binary atomically and
 keeps the existing one if downloading, verification or the staged binary check
-fails.
+fails; if the post-install check fails, it restores the previous binary.
 
 ```sh
 # Update to the latest stable release
@@ -148,7 +148,7 @@ idempotent, so retrying is safe.
 1 unexpected error                        6 SHA-256 mismatch
 2 invalid usage or environment            7 install/permission/conflict
 3 unsupported OS or architecture          8 invalid or unsafe archive
-4 network or GitHub error                 9 staged binary verification failed
+4 network or GitHub error                 9 binary verification failed
 ```
 
 The MCP server is **not implemented** in v0.1.0 (`opendumper mcp serve` returns
@@ -167,7 +167,7 @@ ships, the stdio configuration will be documented here and in the
 | `install directory ... not writable` (7) | Choose `OPENDUMPER_INSTALL_DIR` you can write to. |
 | `refusing to overwrite` (7) | A different file is at the target path. Keep it, or set `OPENDUMPER_FORCE=1` if you are sure. |
 | `invalid or unsafe archive` (8) | The archive failed validation. Do not retry with a modified archive; report it. |
-| staged binary verification failed (9) | Wrong glibc, corrupt binary or wrong architecture. The existing installation is unchanged. |
+| binary verification failed (9) | Wrong glibc, corrupt binary or wrong architecture. Before replacement the existing installation is unchanged; after replacement the installer restores the backup, or reports where the backup was kept. |
 
 ## Security
 

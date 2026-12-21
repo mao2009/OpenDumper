@@ -219,9 +219,14 @@ class InstallerTest(unittest.TestCase):
         output = self.tmp / f"fixture-{version}"
         source.write_text(
             "#include <stdio.h>\n"
+            "#include <stdlib.h>\n"
             "#include <string.h>\n"
             "int main(int argc, char **argv) {\n"
-            '    if (argc > 1 && strcmp(argv[1], "--version") == 0) { puts("opendumper ' + version + '"); return 0; }\n'
+            '    if (argc > 1 && strcmp(argv[1], "--version") == 0) {\n'
+            '        const char *marker = getenv("FIXTURE_MARKER");\n'
+            '        if (marker) { FILE *handle = fopen(marker, "w"); if (handle) fclose(handle); }\n'
+            '        puts("opendumper ' + version + '"); return 0;\n'
+            "    }\n"
             '    if (argc > 1 && strcmp(argv[1], "--help") == 0) { puts("usage"); return 0; }\n'
             "    return 0;\n"
             "}\n",
@@ -387,6 +392,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_target_version("0.1.0")
         self.assertIn("replacing existing installation", result.stderr)
+        self.assert_no_staging_left()
 
     def test_explicit_downgrade(self):
         self.existing_binary("0.1.0")
@@ -430,6 +436,13 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("is not on PATH", result.stderr)
 
+    def test_path_warning_is_not_emitted_when_install_dir_is_last(self):
+        self.setup_release()
+        path = f"{self.shim}:{self.tools}:{self.install_dir}"
+        result = self.run_installer(env={"PATH": path})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("is not on PATH", result.stderr)
+
     def test_missing_runtime_dependency_is_reported_not_installed(self):
         self.setup_release()
         result = self.run_installer()
@@ -456,6 +469,7 @@ class InstallerTest(unittest.TestCase):
         second = self.run_installer(env={"OPENDUMPER_FORCE": "1"})
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("installed at", second.stdout)
+        self.assert_no_staging_left()
 
     def test_help(self):
         result = self.run_installer("--help")
@@ -705,6 +719,36 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 9, result.stderr)
         self.assertEqual(self.target.read_bytes(), before)
         self.assert_no_staging_left()
+
+    def test_post_install_verification_failure_restores_the_existing_binary(self):
+        self.existing_binary("0.0.9")
+        before = self.target.read_bytes()
+        # Runs from the temporary staging name, fails once installed as
+        # `opendumper`, so only the post-replacement check can catch it.
+        script = (
+            "#!/bin/sh\n"
+            'case "$0" in */opendumper) exit 1 ;; esac\n'
+            'case "${1:-}" in\n'
+            '  --version) echo "opendumper 0.1.0" ;;\n'
+            "  --help) exit 0 ;;\n"
+            "esac\n"
+        )
+        self.setup_release(script=script)
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 9, result.stderr)
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_no_staging_left()
+        self.assert_target_version("0.0.9")
+
+    def test_dry_run_does_not_execute_an_elf_existing_target(self):
+        self.existing_binary("0.0.9")
+        marker = self.tmp / "elf-was-executed"
+        self.setup_release()
+        result = self.run_installer(
+            env={"OPENDUMPER_DRY_RUN": "1", "FIXTURE_MARKER": str(marker)}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(marker.exists(), "dry run must not execute the existing ELF target")
 
     # --- archive validation -----------------------------------------------
 
