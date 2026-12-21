@@ -52,7 +52,7 @@ OpenDumper は、レトロゲーム媒体を中心としたオープンソース
 ## クイックスタート
 
 ```sh
-# Optional: install cdrdao from your distribution, for example:
+# 任意: ディストリビューションの cdrdao を導入する例:
 # sudo apt install cdrdao
 
 opendumper doctor

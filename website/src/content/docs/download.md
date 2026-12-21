@@ -16,9 +16,10 @@ archive published on GitHub Releases together with a checksum file.
 | `opendumper-0.1.0-x86_64-unknown-linux-gnu.tar.gz` | Portable archive containing `bin/opendumper` |
 | `SHA256SUMS` | SHA-256 checksums for the release assets |
 
-Not provided in v0.1.0: `deb`/`rpm` packages, architectures other than x86_64,
-cryptographic signatures, an SBOM, or a crates.io package. There is no Windows or
-macOS build.
+Not provided in v0.1.0: deb package, rpm package, cryptographic signatures,
+SBOM, crates.io package, Windows build, macOS build, architectures other than
+x86_64. The v0.1.0 GitHub Release publishes only the two assets in the table
+above.
 
 :::caution[glibc requirement]
 The prebuilt binary requires **glibc 2.39 or newer** on Linux x86_64. Older glibc

@@ -16,8 +16,9 @@ OpenDumper v0.1.0 は Linux x86_64 向けの CLI です。バイナリ配布物�
 | `opendumper-0.1.0-x86_64-unknown-linux-gnu.tar.gz` | `bin/opendumper` を含むポータブルアーカイブ |
 | `SHA256SUMS` | リリース成果物の SHA-256 チェックサム |
 
-v0.1.0 では次を提供していません: `deb`/`rpm` パッケージ、x86_64 以外のアーキテクチャ、暗号署名、
-SBOM、crates.io パッケージ。Windows 向け・macOS 向けのビルドはありません。
+v0.1.0 では次を提供していません: deb パッケージ、rpm パッケージ、暗号署名、SBOM、
+crates.io パッケージ、Windows 向けビルド、macOS 向けビルド、x86_64 以外のアーキテクチャ。
+v0.1.0 の GitHub Release で公開されている成果物は、上の表の 2 つだけです。
 
 :::caution[glibc の要件]
 ビルド済みバイナリは Linux x86_64 で **glibc 2.39 以上**を必要とします。古い glibc では読み込めません。
@@ -33,29 +34,29 @@ SBOM、crates.io パッケージ。Windows 向け・macOS 向けのビルドは�
 
 ```bash
 set -euo pipefail
-version=0.1.0                   # match the release you are verifying
+version=0.1.0                   # 検証する Release に合わせる
 archive="opendumper-$version-x86_64-unknown-linux-gnu.tar.gz"
 sums=SHA256SUMS
 gh release download "v$version" --pattern "$archive" --pattern "$sums"
-test -f "$archive"             # the archive was downloaded
-test -f "$sums"                # abort if SHA256SUMS is missing
-pattern=${archive//./\\.}       # escape regex metacharacters
+test -f "$archive"             # ダウンロード済みであること
+test -f "$sums"                # SHA256SUMS 欠落は中止
+pattern=${archive//./\\.}       # 正規表現のメタ文字をエスケープ
 grep -E "^[0-9a-f]{64}  ${pattern}\$" "$sums" | sha256sum -c --strict -
 extract=$(mktemp -d)
 staged=""
 cleanup() { [ -z "$staged" ] || rm -f "$staged"; rm -rf "$extract"; }
 trap cleanup EXIT
-tar -xzf "$archive" -C "$extract"                # abort if extraction fails
+tar -xzf "$archive" -C "$extract"                # 展開失敗は中止
 src="$extract/opendumper-$version-x86_64-unknown-linux-gnu/bin/opendumper"
 test -x "$src"
 mkdir -p "$HOME/.local/bin"
-# Stage under a unique temporary name on the same filesystem, then replace only
-# after the staged binary runs.
+# 同じファイルシステム上に一意な一時名で置き、
+# 実行確認後にだけ置換する。
 staged=$(mktemp "$HOME/.local/bin/.opendumper.XXXXXX")
 install -m 755 "$src" "$staged"
-"$staged" --version | grep -qx "opendumper $version"   # abort if it cannot run or mismatches
-"$staged" --help >/dev/null                            # abort on a non-zero exit
-mv "$staged" "$HOME/.local/bin/opendumper"            # replace only after everything succeeded
+"$staged" --version | grep -qx "opendumper $version"   # 実行不能・非ゼロ・不一致は中止
+"$staged" --help >/dev/null                            # 非ゼロは中止
+mv "$staged" "$HOME/.local/bin/opendumper"            # すべて成功した後だけ置換
 staged=""
 trap - EXIT
 rm -rf "$extract"
@@ -94,7 +95,7 @@ OpenDumper は cdrdao と toc2cue を同梱しません。ディストリビュ�
 - `dump --format bin-cue` には **toc2cue** (cdrdao パッケージに含まれる) が必要です。
 
 ```sh
-# Debian/Ubuntu example
+# Debian/Ubuntu の例
 sudo apt install cdrdao
 ```
 

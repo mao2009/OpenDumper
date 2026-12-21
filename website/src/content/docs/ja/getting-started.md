@@ -49,7 +49,7 @@ cdrdao は別個の GPL プログラムで、OpenDumper には同梱されませ
 パッケージマネージャーで導入してください。
 
 ```sh
-# Debian/Ubuntu example
+# Debian/Ubuntu の例
 sudo apt install cdrdao
 ```
 
@@ -145,7 +145,7 @@ bin-toc:
 bin-cue:
 <output>/
   disc.cue
-  disc.bin   # audio tracks converted to little-endian PCM
+  disc.bin   # オーディオトラックはリトルエンディアン PCM に変換
 ```
 
 - 出力ディレクトリは新規である必要があります。既存の成果物は上書きしません。

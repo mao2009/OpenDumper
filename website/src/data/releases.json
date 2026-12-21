@@ -24,7 +24,8 @@
         "SBOM",
         "crates.io package",
         "Windows build",
-        "macOS build"
+        "macOS build",
+        "architectures other than x86_64"
       ]
     }
   ]

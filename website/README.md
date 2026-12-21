@@ -17,6 +17,14 @@ corepack enable
 pnpm install
 ```
 
+### Lockfile format
+
+`pnpm-lock.yaml` is a two-document YAML file under pnpm 12.30.1 (measured
+during the Issue #49 audit). Because `packageManager` is pinned, document 1
+describes pnpm self-management and document 2 is the project lockfile.
+`pnpm install --frozen-lockfile` works with pnpm 12.30.1. Keep
+`packageManager` and do not regenerate the lockfile with an older pnpm.
+
 ## Commands
 
 ```sh
@@ -79,7 +87,89 @@ used instead. Japanese pages remain under `src/content/docs/ja/`.
 
 - No analytics, trackers, external fonts or third-party logo assets are used.
 - Search uses Starlight's built-in Pagefind integration.
-- Deployment configuration is outside this directory and is added separately.
+- Deployment runs in GitHub Actions; see [Deployment](#deployment).
+
+## Deployment
+
+The website is deployed to GitHub Pages by `.github/workflows/pages.yml`;
+`.github/workflows/website.yml` only verifies pull requests and main pushes.
+
+### How a deployment runs
+
+- `pages.yml` runs on pushes to `main` (for changes under `website/`,
+  `crates/`, `docs/`, `CHANGELOG.md`, `Cargo.toml`, `Cargo.lock` or the workflow
+  itself) and on `workflow_dispatch`.
+- The `build` job re-runs the verification chain from `website.yml`:
+  `pnpm check`, `pnpm generate`, `pnpm verify:docs`, `pnpm generate:ai`, a
+  stale-generated-file check (`git diff --exit-code -- website`),
+  `pnpm build`, `pnpm check:links`, `pnpm check:i18n`, `pnpm check:machine` and
+  `pnpm check:ai`.
+- The `deploy` job has `if: github.ref == 'refs/heads/main'`, so a manual
+  dispatch from any other branch builds and verifies but does not deploy.
+- The `github-pages` environment has a custom branch policy limited to `main`
+  (verified read-only during Issue #49).
+- The Pages source is "GitHub Actions", not a branch, and there is no custom
+  domain. The site is served from <https://mao2009.github.io/OpenDumper/>.
+
+### Failure behavior
+
+- If `build` fails, `deploy` does not run and the currently published site
+  stays in place.
+- If `deploy` fails, the previous successful deployment keeps serving.
+
+### Recovery and rollback
+
+- Inspect the failed run in the Actions tab and the deployment history of the
+  `github-pages` environment (Settings > Environments, or Settings > Pages).
+- The safe rollback is to revert the offending commit on `main` and push:
+  `git revert <sha>`, then `git push`. The push rebuilds and redeploys the
+  reverted state. Do not force-push `main` or edit the deployed artifact.
+- A `workflow_dispatch` run from a non-`main` branch builds but does not
+  deploy, so it cannot be used to publish.
+- Concurrency is the `pages` group with `cancel-in-progress: false`. A new run
+  waits for the running one; if a run is stuck, cancel it in the Actions UI
+  before starting another deployment.
+
+### Post-deploy verification
+
+```sh
+curl -fsSI https://mao2009.github.io/OpenDumper/
+curl -fsS https://mao2009.github.io/OpenDumper/machine/version.json
+```
+
+The first request must return the site and the second must report the expected
+version. An anonymous end-to-end check script is planned but not available
+yet; scripts are owned by another lane.
+
+### Permissions and approval
+
+- The workflow sets `contents: read`; the `build` job uses that.
+- The `deploy` job adds `pages: write` and `id-token: write`.
+- The `github-pages` environment has protection rules, so deployment waits for
+  Owner approval.
+- No repository secrets are used.
+
+### Changing the site origin or base path
+
+The origin and base path are repeated in several files. Change them together:
+
+- `astro.config.mjs` (`site`, `base`)
+- `scripts/generate-ai.mjs` (`SITE_ORIGIN`, `BASE_PATH`)
+- `scripts/check-ai.mjs` (`SITE_ORIGIN`, `BASE_PATH`)
+- `scripts/check-links.mjs` (`SITE_ORIGIN`, `BASE`)
+- absolute internal links in `src/content/docs/**` (they start with
+  `/OpenDumper/`)
+- this README
+
+Then run `pnpm build` and all the checks before pushing.
+
+### Caches and artifacts
+
+- `actions/setup-node` caches pnpm's store keyed on `website/pnpm-lock.yaml`.
+- `Swatinem/rust-cache` caches Rust build outputs used by `pnpm generate`.
+- `website.yml` uploads `website-dist` with `retention-days: 7`.
+- Cache or artifact problems are not a reason to skip checks: escalate to the
+  Owner (or open an Issue) instead of silently changing the workflow.
 
 ## Generated references
 
