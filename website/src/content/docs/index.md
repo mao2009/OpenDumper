@@ -91,3 +91,5 @@ publishes a machine-readable summary at [llms.txt](/OpenDumper/llms.txt), with t
 full English documentation at [llms-full.txt](/OpenDumper/llms-full.txt). The
 [CLI Reference](/OpenDumper/cli-reference/) and [MCP Reference](/OpenDumper/mcp-reference/)
 remain the most structured pages.
+
+[Broken link for gate test](/OpenDumper/gate-test-missing-page/)
