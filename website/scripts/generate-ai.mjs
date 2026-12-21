@@ -69,8 +69,14 @@ const DOC_DESCRIPTIONS = {
   license: 'MIT license and third-party components.',
 };
 
+// Strict UTF-8: invalid bytes fail the generation instead of silently
+// becoming U+FFFD in a published artifact.
+function readTextFatal(file) {
+  return new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(file));
+}
+
 function readJson(file) {
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+  return JSON.parse(readTextFatal(file));
 }
 
 function pageUrl(slug) {
@@ -93,7 +99,7 @@ function englishPageSlugs() {
 
 function readPage(slug) {
   const file = path.join(DOCS_DIR, `${slug}.md`);
-  const text = fs.readFileSync(file, 'utf8');
+  const text = readTextFatal(file);
   const frontmatter = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   const fields = frontmatter ? frontmatter[1] : '';
   const body = (frontmatter ? text.slice(frontmatter[0].length) : text).trim();
@@ -109,7 +115,7 @@ function absolutizeLinks(markdown) {
 }
 
 function workspaceVersion() {
-  const text = fs.readFileSync(path.join(REPO_ROOT, 'Cargo.toml'), 'utf8');
+  const text = readTextFatal(path.join(REPO_ROOT, 'Cargo.toml'));
   const section = text.match(/\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/)?.[1] ?? '';
   const version = section.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
   if (!version) {
@@ -119,7 +125,7 @@ function workspaceVersion() {
 }
 
 function changelogReleases() {
-  const text = fs.readFileSync(path.join(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
+  const text = readTextFatal(path.join(REPO_ROOT, 'CHANGELOG.md'));
   const releases = [];
   for (const match of text.matchAll(/^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$/gm)) {
     releases.push({ version: match[1], date: match[2] });
@@ -135,7 +141,7 @@ function readReleaseNotes(version) {
   if (!fs.existsSync(file)) {
     throw new Error(`releases.json: release notes not found at docs/release-notes-v${version}.md`);
   }
-  return fs.readFileSync(file, 'utf8');
+  return readTextFatal(file);
 }
 
 function validateReleases(curated, changelog) {
@@ -333,7 +339,7 @@ function buildReleasesDocument(curated, latestVersion) {
 }
 
 function copiedJson(file) {
-  const text = fs.readFileSync(file, 'utf8');
+  const text = readTextFatal(file);
   JSON.parse(text);
   return text.endsWith('\n') ? text : `${text}\n`;
 }

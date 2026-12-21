@@ -102,8 +102,8 @@ The website is deployed to GitHub Pages by `.github/workflows/pages.yml`;
 - The `build` job re-runs the verification chain from `website.yml`:
   `pnpm check`, `pnpm generate`, `pnpm verify:docs`, `pnpm generate:ai`, a
   stale-generated-file check (`git diff --exit-code -- website`),
-  `pnpm build`, `pnpm check:links`, `pnpm check:i18n`, `pnpm check:machine` and
-  `pnpm check:ai`.
+  `pnpm build`, `pnpm check:links`, `pnpm check:i18n`, `pnpm check:machine`,
+  `pnpm check:ai` and `pnpm check:determinism`.
 - The `deploy` job has `if: github.ref == 'refs/heads/main'`, so a manual
   dispatch from any other branch builds and verifies but does not deploy.
 - The `github-pages` environment has a custom branch policy limited to `main`
@@ -138,15 +138,38 @@ curl -fsS https://mao2009.github.io/OpenDumper/machine/version.json
 ```
 
 The first request must return the site and the second must report the expected
-version. An anonymous end-to-end check script is planned but not available
-yet; scripts are owned by another lane.
+version.
+
+The anonymous end-to-end check is `scripts/check-published.mjs`:
+
+```sh
+cd website
+pnpm check:published
+# or with explicit options:
+node scripts/check-published.mjs --base https://mao2009.github.io/OpenDumper/ \
+  --timeout 15000 --retries 2 --max-requests 100 --delay 1000
+```
+
+It fetches the home pages, all 12 English and 12 Japanese pages, `llms.txt`,
+`llms-full.txt`, the four `machine/*.json` documents and `sitemap-index.xml`,
+and expects 404 for a deliberately missing page and `/404.html`. It uses a
+plain anonymous fetch (no credentials, `redirect: 'manual'`, user agent
+`OpenDumper-docs-check/1.0`) and requests sequentially with a delay. It rejects
+a cross-host or outside-`/OpenDumper/` redirect, checks the status, content
+type and a non-empty body, parses the JSON, and verifies that `version.json`
+matches the `Cargo.toml` version and that `mcp.json` still says
+`not_implemented`. It reports every URL and the first failure and exits 1 on
+failure; a 429 is reported as a skip, never as success. It is not part of CI
+or the build.
 
 ### Permissions and approval
 
 - The workflow sets `contents: read`; the `build` job uses that.
 - The `deploy` job adds `pages: write` and `id-token: write`.
-- The `github-pages` environment has protection rules, so deployment waits for
-  Owner approval.
+- The `github-pages` environment, as verified read-only during Issue #49, has
+  only a branch policy limited to `main`. Owner approval before merge is a
+  process requirement (see `AGENTS.md`), not a configured reviewer rule on the
+  environment.
 - No repository secrets are used.
 
 ### Changing the site origin or base path
@@ -217,6 +240,7 @@ Additional checks:
 pnpm check:i18n     # English/Japanese page parity and frontmatter
 pnpm check:links    # internal links/assets in dist/ (run after pnpm build)
 pnpm check:machine  # JSON shape, required keys, no local paths or secrets
+pnpm check:determinism # regeneration is byte-identical (no Rust needed)
 ```
 
 The page-based checks read the generated reference pages and AI artifacts.
@@ -253,4 +277,40 @@ Generation is deterministic: it reads repository files only (no network access)
 and writes no timestamps, usernames or absolute paths, so running it twice
 produces no diff. `check:ai` resolves every site link in `llms.txt` against the
 files the build emits (`public/` plus the documentation pages) and, when `dist/`
-exists, against the built site.
+exists, against the built site. `check:determinism` hashes the 4 reference pages,
+the two `llms` files and the four `machine/*.json` documents, re-runs
+`generate-pages.mjs` and `generate-ai.mjs`, and fails if any file changed.
+
+## Next release checklist
+
+For a new version, update these files in one pull request, in this order:
+
+1. `Cargo.toml` - the `[workspace.package] version`.
+2. `CHANGELOG.md` - a `## [<version>] - <date>` heading.
+3. `docs/release-notes-v<version>.md` - the release statement.
+4. `website/src/data/releases.json` - the release entry (tag, platform,
+   assets, checksums file, notes URLs and `not_provided`). It is the authority
+   for release metadata; never invent an asset.
+5. `website/src/content/docs/download.md` and `ja/download.md` - assets, the
+   install snippet and the not-provided list. Every `not_provided` entry must
+   appear on both pages.
+6. `website/src/content/docs/index.md` (and `ja/index.md`) - the Home download
+   button and the status text.
+
+Then regenerate and verify. Never edit a generated output by hand:
+
+```sh
+cd website
+pnpm generate:ai
+pnpm build
+pnpm check:ai
+pnpm check:machine
+pnpm check:determinism
+pnpm check:links
+pnpm check:i18n
+```
+
+`check:ai` fails when `Cargo.toml`, `CHANGELOG.md`, `releases.json` and
+`machine/version.json` disagree on the version, when a Download page misses a
+`not_provided` entry, or when a current-release page still names an older
+version.

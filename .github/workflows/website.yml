@@ -109,7 +109,7 @@ jobs:
         run: pnpm check:machine
       - name: Check AI-first artifacts
         working-directory: website
-        run: pnpm check:ai
+        run: pnpm check:ai && pnpm check:determinism
       - name: Upload built site
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

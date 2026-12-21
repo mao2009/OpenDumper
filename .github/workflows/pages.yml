@@ -81,7 +81,7 @@ jobs:
         run: pnpm check:machine
       - name: Check AI-first artifacts
         working-directory: website
-        run: pnpm check:ai
+        run: pnpm check:ai && pnpm check:determinism
       # configure-pages is intentionally not used: it calls the Pages API with
       # GITHUB_TOKEN, but this build job has only contents: read, and the site
       # and base path are hardcoded in astro.config.mjs, so its outputs are

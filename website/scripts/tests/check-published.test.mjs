@@ -1,0 +1,141 @@
+// Tests for check-published.mjs. These are offline: the request list and the
+// validation helpers are tested, the live site is never contacted.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  DEFAULT_BASE,
+  PAGE_SLUGS,
+  classifyRedirect,
+  contentTypeMatches,
+  normalizeBase,
+  parseArgs,
+  requestPaths,
+  validateJsonDocument,
+} from '../check-published.mjs';
+
+test('default base is the deployed site URL', () => {
+  assert.equal(DEFAULT_BASE, 'https://mao2009.github.io/OpenDumper/');
+});
+
+test('normalizeBase keeps the path and adds a trailing slash', () => {
+  assert.equal(normalizeBase('https://example.com/site'), 'https://example.com/site/');
+  assert.equal(normalizeBase('https://example.com/site/'), 'https://example.com/site/');
+  assert.throws(() => normalizeBase('ftp://example.com/'), /http\(s\)/);
+});
+
+test('request list covers 12 English and 12 Japanese pages plus the artifacts', () => {
+  const entries = requestPaths();
+  assert.equal(PAGE_SLUGS.length, 12);
+  assert.equal(entries.filter((entry) => entry.kind === 'html').length, 24);
+  assert.ok(entries.some((entry) => entry.label === '/'));
+  assert.ok(entries.some((entry) => entry.label === '/ja/'));
+  for (const name of ['cli', 'mcp', 'version', 'releases']) {
+    assert.ok(entries.some((entry) => entry.path === `machine/${name}.json`));
+  }
+  for (const file of ['llms.txt', 'llms-full.txt', 'sitemap-index.xml']) {
+    assert.ok(entries.some((entry) => entry.path === file));
+  }
+  assert.ok(entries.some((entry) => entry.kind === 'missing' && entry.path === '404.html'));
+  assert.equal(
+    new Set(entries.map((entry) => entry.path)).size,
+    entries.length,
+    'the request list must not contain duplicates',
+  );
+});
+
+test('parseArgs applies defaults and reads every flag', () => {
+  const defaults = parseArgs([]);
+  assert.equal(defaults.base, DEFAULT_BASE);
+  assert.equal(defaults.timeout, 15000);
+  assert.equal(defaults.retries, 2);
+  assert.equal(defaults.maxRequests, 100);
+  assert.equal(defaults.delay, 1000);
+
+  const options = parseArgs([
+    '--base',
+    'https://example.com/site',
+    '--timeout=1000',
+    '--retries',
+    '3',
+    '--max-requests',
+    '10',
+    '--delay',
+    '0',
+  ]);
+  assert.equal(options.base, 'https://example.com/site/');
+  assert.equal(options.timeout, 1000);
+  assert.equal(options.retries, 3);
+  assert.equal(options.maxRequests, 10);
+  assert.equal(options.delay, 0);
+});
+
+test('parseArgs rejects unknown flags and invalid numbers', () => {
+  assert.throws(() => parseArgs(['--nope']), /unknown option/);
+  assert.throws(() => parseArgs(['--timeout', 'soon']), /--timeout/);
+  assert.throws(() => parseArgs(['--retries', '-1']), /--retries/);
+  assert.throws(() => parseArgs(['--max-requests']), /--max-requests/);
+});
+
+test('redirects are allowed only within the host and under the base path', () => {
+  const base = 'https://mao2009.github.io/OpenDumper/';
+  const requestUrl = `${base}download/`;
+  assert.deepEqual(classifyRedirect('/OpenDumper/ja/download/', requestUrl, base), {
+    allowed: true,
+    target: 'https://mao2009.github.io/OpenDumper/ja/download/',
+  });
+  assert.equal(
+    classifyRedirect('https://evil.example/OpenDumper/', requestUrl, base).allowed,
+    false,
+  );
+  assert.equal(
+    classifyRedirect('https://mao2009.github.io/other/', requestUrl, base).allowed,
+    false,
+  );
+  assert.equal(classifyRedirect(undefined, requestUrl, base).allowed, false);
+});
+
+test('content types are matched per artifact kind', () => {
+  assert.equal(contentTypeMatches('html', 'text/html; charset=utf-8'), true);
+  assert.equal(contentTypeMatches('text', 'text/plain; charset=utf-8'), true);
+  assert.equal(contentTypeMatches('json', 'application/json'), true);
+  assert.equal(contentTypeMatches('xml', 'application/xml'), true);
+  assert.equal(contentTypeMatches('html', 'application/json'), false);
+  assert.equal(contentTypeMatches('json', 'text/html'), false);
+});
+
+test('JSON documents are validated for keys, version and MCP status', () => {
+  const options = { base: DEFAULT_BASE, cargoVersion: '0.1.0' };
+  const version = {
+    name: 'OpenDumper',
+    version: '0.1.0',
+    release_date: '2026-12-21',
+    repository: 'https://github.com/mao2009/OpenDumper',
+    website: DEFAULT_BASE,
+    docs: {},
+    platform: {},
+    status: {},
+  };
+  assert.deepEqual(validateJsonDocument('version', version, options), []);
+  assert.match(
+    validateJsonDocument('version', { ...version, version: '9.9.9' }, options)[0],
+    /Cargo\.toml/,
+  );
+  assert.match(
+    validateJsonDocument('version', { ...version, website: 'https://example.com/' }, options)[0],
+    /website/,
+  );
+  assert.match(
+    validateJsonDocument(
+      'mcp',
+      { schema_version: 1, implementation_status: 'implemented', transport: 'stdio', tools: [] },
+      options,
+    )[0],
+    /not_implemented/,
+  );
+  assert.match(
+    validateJsonDocument('cli', { schema_version: 1 }, options)[0],
+    /missing required key/,
+  );
+});

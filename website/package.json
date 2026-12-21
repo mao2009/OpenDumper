@@ -23,7 +23,9 @@
     "check:mcp-migration": "node scripts/check-mcp-migration.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:links": "node scripts/check-links.mjs",
-    "check:machine": "node scripts/check-machine.mjs"
+    "check:machine": "node scripts/check-machine.mjs",
+    "check:determinism": "node scripts/check-determinism.mjs",
+    "check:published": "node scripts/check-published.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.3",
