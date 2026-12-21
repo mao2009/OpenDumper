@@ -52,6 +52,14 @@ OpenDumper は、レトロゲーム媒体を中心としたオープンソース
 
 ## クイックスタート
 
+最新の安定版をインストールします（Linux x86_64、`sudo` 不要）。
+
+```sh
+curl -fsSL https://mao2009.github.io/OpenDumper/install.sh | sh
+```
+
+続いて環境を確認し、ディスクを吸い出します。
+
 ```sh
 # 任意: ディストリビューションの cdrdao を導入する例:
 # sudo apt install cdrdao

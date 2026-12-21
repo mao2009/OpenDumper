@@ -26,6 +26,7 @@ export const USER_AGENT = 'OpenDumper-docs-check/1.0';
 export const PAGE_SLUGS = [
   '',
   'download',
+  'install',
   'getting-started',
   'cli-reference',
   'mcp-reference',
@@ -113,6 +114,9 @@ export function requestPaths() {
   }
   entries.push({ path: 'llms.txt', kind: 'text', label: '/llms.txt' });
   entries.push({ path: 'llms-full.txt', kind: 'text', label: '/llms-full.txt' });
+  // The installer is served as a static file; GitHub Pages may report a
+  // shell-specific content type, so only an HTML error page is rejected.
+  entries.push({ path: 'install.sh', kind: 'script', label: '/install.sh' });
   for (const name of ['cli', 'mcp', 'version', 'releases']) {
     entries.push({ path: `machine/${name}.json`, kind: 'json', label: `/machine/${name}.json`, name });
   }
@@ -139,6 +143,8 @@ export function contentTypeMatches(kind, contentType) {
       return value.includes('application/json');
     case 'xml':
       return value.includes('xml');
+    case 'script':
+      return !value.includes('text/html');
     case 'missing':
       return true;
     default:

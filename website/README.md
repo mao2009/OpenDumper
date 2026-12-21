@@ -50,11 +50,11 @@ website/
     styles/custom.css      Design baseline (light/dark, focus, disc motif)
 ```
 
-The sidebar has twelve entries per locale: Home, Download, Getting Started, CLI
-Reference, MCP Reference, Supported Formats, Compatibility, Architecture,
-Roadmap, Changelog, Contributing and License. Ten per locale are hand-written;
-CLI Reference and MCP Reference are generated from `src/data/` by
-`pnpm generate:pages`.
+The sidebar has thirteen entries per locale: Home, Download, Install, Getting
+Started, CLI Reference, MCP Reference, Supported Formats, Compatibility,
+Architecture, Roadmap, Changelog, Contributing and License. Eleven per locale
+are hand-written; CLI Reference and MCP Reference are generated from
+`src/data/` by `pnpm generate:pages`.
 
 ### Locale configuration
 
@@ -140,7 +140,7 @@ node scripts/check-published.mjs --base https://mao2009.github.io/OpenDumper/ \
   --timeout 15000 --retries 2 --max-requests 100 --delay 1000
 ```
 
-It fetches the home pages, all 12 English and 12 Japanese pages, `llms.txt`,
+It fetches the home pages, all 13 English and 13 Japanese pages, `llms.txt`,
 `llms-full.txt`, the four `machine/*.json` documents and `sitemap-index.xml`,
 and expects 404 for a deliberately missing page and 200 for `/404.html` fetched directly. It uses a plain
 anonymous fetch (no credentials, `redirect: 'manual'`, user agent
@@ -208,7 +208,7 @@ These are build outputs, listed in `.gitignore` and never committed:
 | --- | --- |
 | `src/content/docs/cli-reference.md`, `src/content/docs/mcp-reference.md` | `pnpm generate:pages` |
 | `src/content/docs/ja/cli-reference.md`, `src/content/docs/ja/mcp-reference.md` | `pnpm generate:pages` |
-| `public/llms.txt`, `public/llms-full.txt`, `public/machine/*.json` | `pnpm generate:ai` |
+| `public/llms.txt`, `public/llms-full.txt`, `public/install.sh`, `public/machine/*.json` | `pnpm generate:ai` |
 
 Regeneration commands:
 
@@ -245,6 +245,7 @@ requires JavaScript:
 | --- | --- |
 | `public/llms.txt` | Concise, link-rich index following <https://llmstxt.org/> |
 | `public/llms-full.txt` | All twelve English documentation pages in one Markdown file |
+| `public/install.sh` | Copy of the repository `install.sh` |
 | `public/machine/cli.json` | Copy of the generated `src/data/cli.json` |
 | `public/machine/mcp.json` | Copy of the generated `src/data/mcp.json` |
 | `public/machine/version.json` | Version, release date, URLs, platform and status summary |

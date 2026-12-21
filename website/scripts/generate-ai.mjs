@@ -3,6 +3,7 @@
 //
 //   public/llms.txt              concise, link-rich index for AI agents
 //   public/llms-full.txt         every English documentation page in one file
+//   public/install.sh            copy of the repository installer
 //   public/machine/cli.json      copy of src/data/cli.json
 //   public/machine/mcp.json      copy of src/data/mcp.json
 //   public/machine/version.json  version, release date, URLs, platform and status
@@ -30,6 +31,7 @@ const REPOSITORY_URL = 'https://github.com/mao2009/OpenDumper';
 const OUTPUT_FILES = {
   llmsTxt: path.join(PUBLIC_DIR, 'llms.txt'),
   llmsFullTxt: path.join(PUBLIC_DIR, 'llms-full.txt'),
+  installSh: path.join(PUBLIC_DIR, 'install.sh'),
   machineCli: path.join(MACHINE_DIR, 'cli.json'),
   machineMcp: path.join(MACHINE_DIR, 'mcp.json'),
   machineVersion: path.join(MACHINE_DIR, 'version.json'),
@@ -41,6 +43,7 @@ const OUTPUT_FILES = {
 const DOC_ORDER = [
   'index',
   'download',
+  'install',
   'getting-started',
   'cli-reference',
   'mcp-reference',
@@ -56,6 +59,8 @@ const DOC_ORDER = [
 const DOC_DESCRIPTIONS = {
   index: 'Overview, current status and quick start.',
   download: 'v0.1.0 release assets and the verified install procedure.',
+  install:
+    'One-command installer: options, update, uninstall, dependencies and troubleshooting.',
   'getting-started':
     'Install, check the drive, dump a disc, inspect an image and troubleshoot.',
   'cli-reference': 'Every command and option, with implementation status.',
@@ -209,6 +214,7 @@ function renderLlmsTxt({ version, releaseDate, latestRelease }) {
     '## Machine-readable',
     '',
     `- [llms-full.txt](${SITE_URL}llms-full.txt): All English documentation pages in one Markdown file.`,
+    `- [install.sh](${SITE_URL}install.sh): POSIX shell installer for Linux x86_64 (review it before running).`,
     `- [cli.json](${SITE_URL}machine/cli.json): CLI commands, arguments, options and exit codes as JSON.`,
     `- [mcp.json](${SITE_URL}machine/mcp.json): Proposed MCP tools and transport notes; the server is not implemented.`,
     `- [version.json](${SITE_URL}machine/version.json): Current version, release date, platform and status.`,
@@ -332,6 +338,7 @@ function main() {
   const outputs = new Map([
     [OUTPUT_FILES.llmsTxt, renderLlmsTxt({ version, releaseDate, latestRelease })],
     [OUTPUT_FILES.llmsFullTxt, renderLlmsFullTxt()],
+    [OUTPUT_FILES.installSh, readTextFatal(path.join(REPO_ROOT, 'install.sh'))],
     [OUTPUT_FILES.machineCli, copiedJson(path.join(DATA_DIR, 'cli.json'))],
     [OUTPUT_FILES.machineMcp, copiedJson(path.join(DATA_DIR, 'mcp.json'))],
     [
@@ -348,7 +355,7 @@ function main() {
     fs.writeFileSync(file, content);
   }
   process.stdout.write(
-    `generate:ai: wrote ${outputs.size} files (llms.txt, llms-full.txt, 4 machine JSON documents)\n`,
+    `generate:ai: wrote ${outputs.size} files (llms.txt, llms-full.txt, install.sh, 4 machine JSON documents)\n`,
   );
 }
 

@@ -53,6 +53,14 @@ performed. A completed dump is not proof of data authenticity.
 
 ## Quick start
 
+Install the latest stable release (Linux x86_64, no `sudo`):
+
+```sh
+curl -fsSL https://mao2009.github.io/OpenDumper/install.sh | sh
+```
+
+Then check the environment and dump a disc:
+
 ```sh
 # Optional: install cdrdao from your distribution, for example:
 # sudo apt install cdrdao

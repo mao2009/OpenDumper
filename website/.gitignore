@@ -11,5 +11,6 @@ src/content/docs/mcp-reference.md
 src/content/docs/ja/cli-reference.md
 src/content/docs/ja/mcp-reference.md
 public/llms.txt
+public/install.sh
 public/llms-full.txt
 public/machine/

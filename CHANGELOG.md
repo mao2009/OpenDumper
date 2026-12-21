@@ -3,6 +3,18 @@
 All notable changes to OpenDumper are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow SemVer.
 
+## [Unreleased]
+
+### Added
+
+- One-command Linux installer `install.sh`, published at
+  `https://mao2009.github.io/OpenDumper/install.sh` (#60). It supports version
+  pinning, idempotent re-runs, updates and explicit downgrades, verifies the
+  release SHA-256 checksum, validates the archive before extraction, replaces
+  the binary atomically and never runs `sudo` or changes shell profiles.
+- Offline installer tests (mocked `curl`, fixture archives) and an Install page
+  on the official website.
+
 ## [0.1.0] - 2026-12-21
 
 First MVP release.

@@ -199,6 +199,9 @@ tools/release/check-remote-tag.sh "$version" "$APPROVED_SHA"   # 0 以外は停�
 
 ## 9. ダウンロード・検証・インストール (CR-74, CR-80, CR-84, CR-87)
 
+一般ユーザー向けのワンコマンドインストールは `install.sh` が提供する
+(`docs/installation.md`)。この節は手動での検証手順として残す。
+
 以下のブロックは Bash 専用で、失敗時に後続処理を行わない（`set -euo pipefail`）。
 `archive` が `SHA256SUMS` に含まれることを確認し、検証成功後だけインストールする。
 インストールは一時ファイルに書いてから `mv` するため、失敗時に既存バイナリは変わらない。
