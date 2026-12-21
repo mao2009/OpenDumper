@@ -47,6 +47,7 @@ TARGET=x86_64-unknown-linux-gnu
 TMP_DIR=
 STAGED=
 BACKUP=
+RESTORE_BACKUP=0
 HTTP_CODE=000
 EFFECTIVE_URL=
 BOOL_RESULT=
@@ -58,12 +59,18 @@ cleanup() {
         STAGED=
     fi
     if [ -n "$BACKUP" ]; then
-        # The target may already have been replaced by an unverified binary.
-        # Restore the previous one instead of discarding the only copy.
-        if mv -f -- "$BACKUP" "$TARGET_PATH" 2>/dev/null; then
-            BACKUP=
+        if [ "$RESTORE_BACKUP" = 1 ]; then
+            # The target may already have been replaced by an unverified
+            # binary. Restore the previous one instead of discarding it.
+            if mv -f -- "$BACKUP" "$TARGET_PATH" 2>/dev/null; then
+                BACKUP=
+            else
+                printf 'install.sh: warning: could not restore the previous binary; it remains at %s\n' "$BACKUP" >&2
+                BACKUP=
+            fi
+            RESTORE_BACKUP=0
         else
-            printf 'install.sh: warning: could not restore the previous binary; it remains at %s\n' "$BACKUP" >&2
+            rm -f -- "$BACKUP" 2>/dev/null || true
             BACKUP=
         fi
     fi
@@ -486,16 +493,29 @@ install_binary() {
         die 9 "the staged binary failed '--help'"
 
     if [ -e "$TARGET_PATH" ]; then
-        BACKUP=$(mktemp "$INSTALL_DIR/.$PROGRAM.backup.XXXXXX") ||
+        _backup=$(mktemp "$INSTALL_DIR/.$PROGRAM.backup.XXXXXX") ||
             die 7 "could not create a backup file in '$INSTALL_DIR'"
-        if ! ln -f -- "$TARGET_PATH" "$BACKUP" 2>/dev/null; then
-            cp -p -- "$TARGET_PATH" "$BACKUP" ||
+        if ! ln -f -- "$TARGET_PATH" "$_backup" 2>/dev/null; then
+            if ! cp -p -- "$TARGET_PATH" "$_backup"; then
+                rm -f -- "$_backup" 2>/dev/null || true
                 die 7 "could not back up the existing binary"
+            fi
         fi
+        # Only publish the backup once it is complete: cleanup() must never
+        # restore a partial copy over the existing binary.
+        BACKUP=$_backup
+        RESTORE_BACKUP=1
     fi
 
-    mv -f -- "$STAGED" "$TARGET_PATH" ||
+    if ! mv -f -- "$STAGED" "$TARGET_PATH"; then
+        # rename(2) failed, so the existing target is still intact.
+        if [ -n "$BACKUP" ]; then
+            rm -f -- "$BACKUP" 2>/dev/null || warn "could not remove the backup file $BACKUP"
+            BACKUP=
+            RESTORE_BACKUP=0
+        fi
         die 7 "could not replace '$TARGET_PATH'"
+    fi
     STAGED=
 
     _installed=$("$TARGET_PATH" --version 2>&1) || _installed=
@@ -503,6 +523,7 @@ install_binary() {
         if [ -n "$BACKUP" ]; then
             if mv -f -- "$BACKUP" "$TARGET_PATH"; then
                 BACKUP=
+                RESTORE_BACKUP=0
                 die 9 "post-install verification failed ('$_installed'); the previous binary was restored"
             fi
             die 9 "post-install verification failed ('$_installed'); could not restore, the previous binary is kept at $BACKUP"
@@ -510,6 +531,8 @@ install_binary() {
         rm -f -- "$TARGET_PATH" || true
         die 9 "post-install verification failed ('$_installed'); the new binary was removed"
     fi
+    # The new binary is verified: never let cleanup() restore the backup.
+    RESTORE_BACKUP=0
     if [ -n "$BACKUP" ]; then
         rm -f -- "$BACKUP" || warn "could not remove the backup file $BACKUP"
         BACKUP=

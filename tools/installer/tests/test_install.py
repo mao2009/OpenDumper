@@ -740,6 +740,30 @@ class InstallerTest(unittest.TestCase):
         self.assert_no_staging_left()
         self.assert_target_version("0.0.9")
 
+    def test_partial_backup_failure_never_replaces_the_existing_binary(self):
+        self.existing_binary("0.0.9")
+        before = self.target.read_bytes()
+        real_cp = shutil.which("cp")
+        # Force the cp fallback (ln fails) and make the backup copy fail after
+        # a partial write. The incomplete backup must never be restored.
+        (self.shim / "ln").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        (self.shim / "ln").chmod(0o755)
+        (self.shim / "cp").write_text(
+            "#!/bin/sh\n"
+            'for last in "$@"; do :; done\n'
+            'case $last in\n'
+            "  *.opendumper.backup.*) printf partial > \"$last\"; exit 1 ;;\n"
+            "esac\n"
+            f'exec "{real_cp}" "$@"\n',
+            encoding="utf-8",
+        )
+        (self.shim / "cp").chmod(0o755)
+        self.setup_release()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_no_staging_left()
+
     def test_dry_run_does_not_execute_an_elf_existing_target(self):
         self.existing_binary("0.0.9")
         marker = self.tmp / "elf-was-executed"
