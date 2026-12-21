@@ -142,7 +142,7 @@ node scripts/check-published.mjs --base https://mao2009.github.io/OpenDumper/ \
 
 It fetches the home pages, all 12 English and 12 Japanese pages, `llms.txt`,
 `llms-full.txt`, the four `machine/*.json` documents and `sitemap-index.xml`,
-and expects 404 for a deliberately missing page and `/404.html`. It uses a plain
+and expects 404 for a deliberately missing page and 200 for `/404.html` fetched directly. It uses a plain
 anonymous fetch (no credentials, `redirect: 'manual'`, user agent
 `OpenDumper-docs-check/1.0`) and requests sequentially with a delay. It rejects
 a cross-host or outside-`/OpenDumper/` redirect, checks status, content type and
