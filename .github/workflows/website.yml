@@ -8,7 +8,10 @@ on:
   pull_request:
     paths:
       - website/**
+      - crates/**
       - crates/opendumper-cli/**
+      - docs/**
+      - CHANGELOG.md
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/website.yml
@@ -16,7 +19,10 @@ on:
     branches: [main]
     paths:
       - website/**
+      - crates/**
       - crates/opendumper-cli/**
+      - docs/**
+      - CHANGELOG.md
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/website.yml

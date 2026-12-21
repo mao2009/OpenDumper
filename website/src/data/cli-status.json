@@ -23,7 +23,7 @@
     },
     "opendumper identify": {
       "status": "not_implemented",
-      "evidence": "commands.rs returns NOT_IMPLEMENTED for `identify`; docs/cli.md §2 lists `identify --source` as スタブ. README's status line says identify is implemented, which the code does not support."
+      "evidence": "commands.rs returns NOT_IMPLEMENTED for `identify`; docs/cli.md §2 lists `identify --source` as スタブ; README lists `identify` as not implemented."
     },
     "opendumper plan": {
       "status": "not_implemented",

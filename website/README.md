@@ -46,10 +46,12 @@ website/
     styles/custom.css      Design baseline (light/dark, focus, disc motif)
 ```
 
-The sidebar has twelve entries: Home, Download, Getting Started, CLI Reference,
-MCP Reference, Supported Formats, Compatibility, Architecture, Roadmap,
-Changelog, Contributing and License. Every page currently exists in English and
-Japanese as a placeholder stub; the official content is added in later phases.
+The sidebar has twelve entries per locale (English and Japanese): Home,
+Download, Getting Started, CLI Reference, MCP Reference, Supported Formats,
+Compatibility, Architecture, Roadmap, Changelog, Contributing and License. Ten
+of these are hand-written pages in each locale, and the remaining two per locale
+(CLI Reference and MCP Reference) are generated from the JSON under
+`src/data/` by `pnpm generate:pages`.
 
 ### Locale configuration
 
@@ -140,13 +142,13 @@ requires JavaScript:
 | --- | --- |
 | `public/llms.txt` | Concise, link-rich index following <https://llmstxt.org/> |
 | `public/llms-full.txt` | All twelve English documentation pages in one Markdown file |
-
-The two `llms` files and `public/machine/` are generated build outputs (see
-above); run `pnpm generate:ai` after changing any page or `src/data` JSON.
 | `public/machine/cli.json` | Copy of the generated `src/data/cli.json` |
 | `public/machine/mcp.json` | Copy of the generated `src/data/mcp.json` |
 | `public/machine/version.json` | Version, release date, URLs, platform and status summary |
 | `public/machine/releases.json` | Release metadata validated against `CHANGELOG.md` and the release notes |
+
+The two `llms` files and `public/machine/` are generated build outputs (see
+above); run `pnpm generate:ai` after changing any page or `src/data` JSON.
 
 `src/data/releases.json` is curated by hand. The generator validates it against
 `CHANGELOG.md` (version and date) and the release notes (assets, checksums file,

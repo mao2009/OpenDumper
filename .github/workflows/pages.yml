@@ -10,7 +10,10 @@ on:
     branches: [main]
     paths:
       - website/**
+      - crates/**
       - crates/opendumper-cli/**
+      - docs/**
+      - CHANGELOG.md
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/pages.yml
@@ -82,6 +85,8 @@ jobs:
   deploy:
     name: Deploy
     needs: build
+    # workflow_dispatch may run from any branch; only deploy from main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       pages: write
