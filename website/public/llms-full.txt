@@ -1,0 +1,2028 @@
+# OpenDumper documentation (full)
+
+> All English documentation pages of OpenDumper, concatenated for AI agents.
+
+Source index: https://mao2009.github.io/OpenDumper/llms.txt
+Website: https://mao2009.github.io/OpenDumper/
+Repository: https://github.com/mao2009/OpenDumper
+
+Pages: 12 English pages. Japanese pages are available under https://mao2009.github.io/OpenDumper/ja/.
+
+---
+
+# Home
+
+Source: https://mao2009.github.io/OpenDumper/
+
+OpenDumper is an open-source, AI-ready optical disc preservation tool focused on
+retro-game media: dumping, verification, format conversion and archival. Its central
+goal is to make accurate preservation practical on ordinary internal and USB optical
+drives instead of requiring a rare drive model. Existing open-source tools are reused
+where that is sound; a proprietary dumping engine is not a project goal.
+
+## Key features
+
+- **Linux-first CLI** with human-readable and `--json` machine-readable output.
+- **cdrdao-backed dumping** to TOC/BIN and validated CUE/BIN.
+- **CD-DA audio handling**: audio tracks are converted to little-endian 16-bit PCM;
+  data tracks are preserved byte for byte.
+- **Safe outputs**: an existing output path is never overwritten.
+- **Platform identification** for PC Engine CD-ROM² and PlayStation images
+  (`inspect --input`).
+- **CLI and MCP as first-class interfaces** over one Application API. The MCP server
+  is not implemented yet.
+
+## Status at v0.1.0
+
+| Area | Status |
+| --- | --- |
+| CLI `dump` (`bin-toc`, `bin-cue`) | Implemented, real-media verified on two discs |
+| `inspect --input` platform identification | Implemented, real-media verified |
+| `doctor`, `drives`, `--json` output | Implemented |
+| `verify`, `convert`, `resume`, `cancel`, `identify`, `plan`, `status`, `compare`, `report` | Not implemented |
+| `mcp serve` | Not implemented |
+| CHD output, ISO output | Not supported |
+| GUI | Not decided, not started |
+
+:::caution[Quality, not just success]
+The current cdrdao path reaches quality `READ_COMPLETE`, which is **not** `VERIFIED`.
+Audio offset is uncorrected, C2 errors are not detected, and no Redump DAT matching is
+performed. A completed dump is not proof of data authenticity.
+:::
+
+## Quick start
+
+```sh
+# Optional: install cdrdao from your distribution, for example:
+# sudo apt install cdrdao
+
+opendumper doctor
+opendumper drives
+
+mkdir -p "$HOME/dumps"
+opendumper dump \
+  --drive /dev/sr0 \
+  --format bin-toc \
+  --output "$HOME/dumps/game-01" \
+  --allow-root "$HOME/dumps"
+
+opendumper inspect --input "$HOME/dumps/game-01"
+```
+
+The prebuilt binary requires Linux x86_64 and glibc 2.39 or newer. See
+[Getting Started](https://mao2009.github.io/OpenDumper/getting-started/) for prerequisites, permissions and
+troubleshooting.
+
+## Explore
+
+- [Download](https://mao2009.github.io/OpenDumper/download/) - v0.1.0 release assets and install procedure.
+- [Getting Started](https://mao2009.github.io/OpenDumper/getting-started/) - install, dump, inspect and diagnose.
+- [CLI Reference](https://mao2009.github.io/OpenDumper/cli-reference/) - generated command reference.
+- [MCP Reference](https://mao2009.github.io/OpenDumper/mcp-reference/) - proposed MCP interface (not implemented).
+- [GitHub repository](https://github.com/mao2009/OpenDumper)
+- [Releases](https://github.com/mao2009/OpenDumper/releases)
+- [Issues](https://github.com/mao2009/OpenDumper/issues)
+
+## AI-ready
+
+OpenDumper is designed to be usable by AI agents as well as people. The site
+publishes a machine-readable summary at [llms.txt](https://mao2009.github.io/OpenDumper/llms.txt), with the
+full English documentation at [llms-full.txt](https://mao2009.github.io/OpenDumper/llms-full.txt). The
+[CLI Reference](https://mao2009.github.io/OpenDumper/cli-reference/) and [MCP Reference](https://mao2009.github.io/OpenDumper/mcp-reference/)
+remain the most structured pages.
+
+---
+
+# Download
+
+Source: https://mao2009.github.io/OpenDumper/download/
+
+OpenDumper v0.1.0 is a Linux x86_64 CLI. The binary distribution is a portable
+archive published on GitHub Releases together with a checksum file.
+
+- [All releases](https://github.com/mao2009/OpenDumper/releases)
+- [v0.1.0 release](https://github.com/mao2009/OpenDumper/releases/tag/v0.1.0)
+
+## v0.1.0 assets
+
+| Asset | Purpose |
+| --- | --- |
+| `opendumper-0.1.0-x86_64-unknown-linux-gnu.tar.gz` | Portable archive containing `bin/opendumper` |
+| `SHA256SUMS` | SHA-256 checksums for the release assets |
+
+Not provided in v0.1.0: `deb`/`rpm` packages, architectures other than x86_64,
+cryptographic signatures, an SBOM, or a crates.io package. There is no Windows or
+macOS build.
+
+:::caution[glibc requirement]
+The prebuilt binary requires **glibc 2.39 or newer** on Linux x86_64. Older glibc
+cannot load it. Other Linux distributions are not verified; development and
+verification were done on Zorin OS 18.2 x86_64.
+:::
+
+## Install the prebuilt binary
+
+The procedure below is the verified install procedure from the v0.1.0 release notes.
+It stops on the first failure and replaces an existing binary only after the
+checksum, extraction, staging and a version check all succeed. The example uses the
+GitHub CLI (`gh`) to download the assets; you can also download them from the
+Releases page and skip the first two lines.
+
+```bash
+set -euo pipefail
+version=0.1.0                   # match the release you are verifying
+archive="opendumper-$version-x86_64-unknown-linux-gnu.tar.gz"
+sums=SHA256SUMS
+gh release download "v$version" --pattern "$archive" --pattern "$sums"
+test -f "$archive"             # the archive was downloaded
+test -f "$sums"                # abort if SHA256SUMS is missing
+pattern=${archive//./\\.}       # escape regex metacharacters
+grep -E "^[0-9a-f]{64}  ${pattern}\$" "$sums" | sha256sum -c --strict -
+extract=$(mktemp -d)
+staged=""
+cleanup() { [ -z "$staged" ] || rm -f "$staged"; rm -rf "$extract"; }
+trap cleanup EXIT
+tar -xzf "$archive" -C "$extract"                # abort if extraction fails
+src="$extract/opendumper-$version-x86_64-unknown-linux-gnu/bin/opendumper"
+test -x "$src"
+mkdir -p "$HOME/.local/bin"
+# Stage under a unique temporary name on the same filesystem, then replace only
+# after the staged binary runs.
+staged=$(mktemp "$HOME/.local/bin/.opendumper.XXXXXX")
+install -m 755 "$src" "$staged"
+"$staged" --version | grep -qx "opendumper $version"   # abort if it cannot run or mismatches
+"$staged" --help >/dev/null                            # abort on a non-zero exit
+mv "$staged" "$HOME/.local/bin/opendumper"            # replace only after everything succeeded
+staged=""
+trap - EXIT
+rm -rf "$extract"
+```
+
+If `~/.local/bin` is not on `PATH`, add it in your shell profile. No root privileges
+are required for this per-user install.
+
+## Build from source
+
+Building requires Rust 1.88 or newer (MSRV) with Rust Edition 2024 and Linux for the
+platform backend.
+
+```bash
+set -euo pipefail
+target=x86_64-unknown-linux-gnu
+version=$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version = /{gsub(/[",]/,"",$3);print $3;exit}' Cargo.toml)
+cargo build --release --locked --target "$target"
+mkdir -p "$HOME/.local/bin"
+staged=$(mktemp "$HOME/.local/bin/.opendumper.XXXXXX")
+trap 'rm -f "$staged"' EXIT
+install -m 755 "target/$target/release/opendumper" "$staged"
+"$staged" --version | grep -qx "opendumper $version"
+"$staged" --help >/dev/null
+mv "$staged" "$HOME/.local/bin/opendumper"
+trap - EXIT
+"$HOME/.local/bin/opendumper" --version
+```
+
+## Runtime dependencies
+
+OpenDumper does not bundle cdrdao or toc2cue. Install them separately with your
+distribution's package manager:
+
+- **cdrdao 1.2.x** is required for `dump`.
+- **toc2cue** (from the cdrdao package) is required for `dump --format bin-cue`.
+
+```sh
+# Debian/Ubuntu example
+sudo apt install cdrdao
+```
+
+See [Getting Started](https://mao2009.github.io/OpenDumper/getting-started/) for drive permissions and a first
+dump, and the [v0.1.0 release notes](https://github.com/mao2009/OpenDumper/blob/main/docs/release-notes-v0.1.0.md)
+for the complete release statement.
+
+---
+
+# Getting Started
+
+Source: https://mao2009.github.io/OpenDumper/getting-started/
+
+This page follows the v0.1.0 MVP usage in `docs/mvp.md`. Every command below is
+implemented unless it is explicitly marked otherwise.
+
+## Prerequisites
+
+| Requirement | Notes |
+| --- | --- |
+| Linux x86_64 | Development and verification were done on Zorin OS 18.2 x86_64. Other distributions are not verified. |
+| glibc 2.39+ | Only for the prebuilt binary. |
+| Rust 1.88+ | Only to build from source (MSRV, Rust Edition 2024). |
+| cdrdao 1.2.x | Required for `dump`. Not bundled. |
+| toc2cue | Required for `dump --format bin-cue`; it ships with cdrdao. |
+| Optical drive | MMC-compliant CD reader. One drive was tested: `hp HLDS DVDRW GUD1N (LD04)` at `/dev/sr0`. |
+| Drive permission | Your user must be able to read the device (for example, via the `cdrom` group). Root is not required. |
+
+Supported media are CD-ROM, CD-DA and Mixed Mode CD. DVD/Blu-ray are not supported.
+See [Download](https://mao2009.github.io/OpenDumper/download/) for the release assets and the verified install
+procedure.
+
+## Install
+
+Install the prebuilt archive from [Download](https://mao2009.github.io/OpenDumper/download/), or build from
+source:
+
+```sh
+git clone https://github.com/mao2009/OpenDumper.git
+cd OpenDumper
+cargo build --release --locked
+mkdir -p "$HOME/.local/bin"
+install -m 0755 target/release/opendumper "$HOME/.local/bin/opendumper"
+```
+
+Make sure `$HOME/.local/bin` is on `PATH`, then check the binary:
+
+```sh
+command -v opendumper
+opendumper --version
+```
+
+OpenDumper does not modify your shell configuration. If the directory is missing
+from `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile yourself.
+
+## Install cdrdao and toc2cue
+
+cdrdao is a separate GPL program and is not bundled with OpenDumper. Install it with
+your distribution's package manager:
+
+```sh
+# Debian/Ubuntu example
+sudo apt install cdrdao
+```
+
+`toc2cue` is part of the cdrdao package. `dump --format bin-toc` needs only cdrdao;
+`dump --format bin-cue` needs both.
+
+## Drive permissions
+
+```sh
+ls -l /dev/sr0
+id
+```
+
+If `/dev/sr0` is owned by `root:cdrom` with mode `660`, add your user to the `cdrom`
+group and log in again:
+
+```sh
+sudo usermod -aG cdrom "$USER"
+```
+
+Do not change udev rules unless you have a specific reason.
+
+## Check the environment
+
+```sh
+opendumper doctor
+opendumper drives
+```
+
+`doctor` prints `PASS`, `WARN`, `FAIL` or `SKIP` for each check. In v0.1.0,
+`device-read` and `mcp-server` are shown as `SKIP` even when a drive works; this is a
+known display limitation. Confirm actual readability with `drives` and a dump.
+
+## Dump a disc
+
+```sh
+mkdir -p "$HOME/dumps"
+opendumper dump \
+  --drive /dev/sr0 \
+  --format bin-toc \
+  --output "$HOME/dumps/game-01" \
+  --allow-root "$HOME/dumps"
+```
+
+Common options:
+
+| Option | Meaning |
+| --- | --- |
+| `--drive PATH` | Drive to read. Default: `/dev/sr0`. |
+| `--format bin-toc\|bin-cue` | Output image format. Default: `bin-toc`. `chd` is not implemented. |
+| `--output DIR` | New output directory. An existing path is rejected. |
+| `--allow-root PATH` | Trusted root under which output is allowed. Default: the current directory. |
+| `--subchannel` | Request R-W subchannel reading. Only with `bin-toc`. |
+| `--timeout-seconds N` | Backend timeout, 1-86400. Default: 1800. |
+
+For CUE output, use `--format bin-cue`. The CUE is generated with `toc2cue` and
+validated against the TOC (track count, mode, start position and pregap).
+
+:::caution[read, not verified]
+A successful dump reaches quality `READ_COMPLETE`, not `VERIFIED`. It does not prove
+sector accuracy, the absence of C2 errors, subchannel contents or agreement with an
+external reference. Audio offset is uncorrected.
+:::
+
+## Inspect a saved image
+
+```sh
+opendumper inspect --input "$HOME/dumps/game-01"
+opendumper --json inspect --input "$HOME/dumps/game-01"
+```
+
+`inspect --input` accepts TOC/BIN or CUE/BIN. Example output:
+
+```text
+platform:  PC_ENGINE_CD_ROM2
+media:     MIXED_MODE
+status:    IDENTIFIED
+detector:  1
+evidence:  pce-ipl: PC Engine CD-ROM SYSTEM signature at user-data offset 0x20 of LBA 1
+```
+
+The platform is `PC_ENGINE_CD_ROM2`, `PLAYSTATION` or `UNKNOWN`. An `UNKNOWN`
+identification does not make the dump fail.
+
+## Output layout
+
+```text
+bin-toc:
+<output>/
+  disc.toc
+  disc.bin
+
+bin-cue:
+<output>/
+  disc.cue
+  disc.bin   # audio tracks converted to little-endian PCM
+```
+
+- The output directory must be new; existing artifacts are never overwritten.
+- Pre-validation errors (`INVALID_ARGUMENT`) do not create the work directory.
+- On a cdrdao or artifact-validation failure, the work directory is kept for
+  diagnosis and the tail of cdrdao's stderr is shown.
+- `disc.toc` references are relative and must not point outside the work directory.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Internal error |
+| 2 | Argument or configuration error |
+| 3 | Unsupported or not implemented |
+| 4 | Device, permission or I/O error |
+
+With `--json`, a failure is returned as a single JSON document.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| `cdrdao was not found` | Install cdrdao or pass `--cdrdao PATH`. |
+| `Unit not ready` / no media | Insert a disc and check with `cdrdao disk-info --device /dev/sr0`. |
+| Permission error | Check the owning group of `/dev/sr0`, add your user to `cdrom`, log in again. |
+| `output path already exists` | Choose a new output directory. Do not delete existing data. |
+| `output path is outside the allowed roots` | Set `--allow-root` to the parent of the output path. |
+| `output parent does not exist` | Create the parent directory. |
+| `allowed output root does not exist` | Create the directory passed to `--allow-root`. |
+| TOC validation failed | Inspect `disc.toc`, `disc.bin` and stderr in the reported work directory. |
+| Identification is `UNKNOWN` | The dump itself succeeded; treat the platform as unidentified. |
+| Two dumps have different hashes | Investigate drive, media, offset and read errors before calling it a bug. |
+
+---
+
+# CLI Reference
+
+Source: https://mao2009.github.io/OpenDumper/cli-reference/
+
+<!-- Generated by website/scripts/generate.mjs. Do not edit by hand. Regenerate with: pnpm generate -->
+
+> **Generated page. This page is generated from the CLI implementation and `website/src/data/` by `website/scripts/generate.mjs`. Do not edit it by hand. Regenerate with `pnpm generate`.**
+
+**Command:** `opendumper`  
+**Version:** `0.1.0`
+
+## Implementation status
+
+Status is curated in `website/src/data/cli-status.json` from `docs/cli.md` and `README.md`. A stub is never marked as implemented.
+
+| Command | Status | Evidence |
+| --- | --- | --- |
+| `opendumper` | partial (`partial`) | Some subcommands are implemented and some are stubs; see docs/cli.md §2. |
+| `opendumper doctor` | implemented (`implemented`) | docs/cli.md §2: 実装済み; README status table: implemented. |
+| `opendumper drives` | implemented (`implemented`) | docs/cli.md §2: 実装済み (Linux); README status table: implemented. |
+| `opendumper inspect` | partial (`partial`) | docs/cli.md §2: `inspect --input` は実装済み、`inspect --drive` はスタブ。 |
+| `opendumper identify` | not implemented (`not_implemented`) | commands.rs returns NOT_IMPLEMENTED for `identify`; docs/cli.md §2 lists `identify --source` as スタブ. README's status line says identify is implemented, which the code does not support. |
+| `opendumper plan` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ. |
+| `opendumper dump` | partial (`partial`) | docs/cli.md §2/§8.1: `bin-toc` and `bin-cue` are implemented; `chd` returns NOT_IMPLEMENTED. |
+| `opendumper status` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ. |
+| `opendumper cancel` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ. |
+| `opendumper resume` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ. |
+| `opendumper verify` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ; README status table: NOT_IMPLEMENTED stub. |
+| `opendumper compare` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ. |
+| `opendumper convert` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ; README status table: NOT_IMPLEMENTED stub. |
+| `opendumper report` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ. |
+| `opendumper mcp` | not implemented (`not_implemented`) | docs/cli.md §2: `mcp serve` はスタブ (Phase 1); README status table: MCP server not started. |
+| `opendumper mcp serve` | not implemented (`not_implemented`) | docs/cli.md §2: スタブ (Phase 1); docs/mcp.md: MCP Server は未実装. |
+
+## Commands
+
+### `opendumper`
+
+Optical disc dumping, verification and preservation
+
+**Status:** partial (`partial`)
+
+> Evidence: Some subcommands are implemented and some are stubs; see docs/cli.md §2.
+
+**Usage**
+
+```text
+opendumper [OPTIONS] <COMMAND>
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+- `doctor`: Check the local environment and report limitations
+- `drives`: List optical drives visible to the operating system
+- `inspect`: Inspect a drive and its inserted media
+- `identify`: Identify inserted media without dumping it
+- `plan`: Show what a dump would do without writing data
+- `dump`: Read media and write one or more image formats
+- `status`: Show the status of a job
+- `cancel`: Request cancellation of a job
+- `resume`: Resume an interrupted job
+- `verify`: Verify an existing image
+- `compare`: Compare two images or dump reports
+- `convert`: Convert an existing image to another format
+- `report`: Render a saved job report
+- `mcp`: MCP server operations
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Optical disc dumping, verification and preservation
+
+Usage: opendumper [OPTIONS] <COMMAND>
+
+Commands:
+  doctor    Check the local environment and report limitations
+  drives    List optical drives visible to the operating system
+  inspect   Inspect a drive and its inserted media
+  identify  Identify inserted media without dumping it
+  plan      Show what a dump would do without writing data
+  dump      Read media and write one or more image formats
+  status    Show the status of a job
+  cancel    Request cancellation of a job
+  resume    Resume an interrupted job
+  verify    Verify an existing image
+  compare   Compare two images or dump reports
+  convert   Convert an existing image to another format
+  report    Render a saved job report
+  mcp       MCP server operations
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper doctor`
+
+Check the local environment and report limitations
+
+**Status:** implemented (`implemented`)
+
+> Evidence: docs/cli.md §2: 実装済み; README status table: implemented.
+
+**Usage**
+
+```text
+opendumper doctor [OPTIONS]
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Check the local environment and report limitations
+
+Usage: opendumper doctor [OPTIONS]
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper drives`
+
+List optical drives visible to the operating system
+
+**Status:** implemented (`implemented`)
+
+> Evidence: docs/cli.md §2: 実装済み (Linux); README status table: implemented.
+
+**Usage**
+
+```text
+opendumper drives [OPTIONS]
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+List optical drives visible to the operating system
+
+Usage: opendumper drives [OPTIONS]
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper inspect`
+
+Inspect a drive and its inserted media
+
+**Status:** partial (`partial`)
+
+> Evidence: docs/cli.md §2: `inspect --input` は実装済み、`inspect --drive` はスタブ。
+
+**Usage**
+
+```text
+opendumper inspect [OPTIONS]
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--drive` | Device path, for example /dev/sr0 | - | - |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `--input` | Existing BIN/TOC dump or its directory | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Inspect a drive and its inserted media
+
+Usage: opendumper inspect [OPTIONS]
+
+Options:
+      --drive <DRIVE>  Device path, for example /dev/sr0
+      --json           Emit machine-readable JSON instead of human text
+      --input <INPUT>  Existing BIN/TOC dump or its directory
+  -h, --help           Print help
+  -V, --version        Print version
+```
+
+</details>
+
+### `opendumper identify`
+
+Identify inserted media without dumping it
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: commands.rs returns NOT_IMPLEMENTED for `identify`; docs/cli.md §2 lists `identify --source` as スタブ. README's status line says identify is implemented, which the code does not support.
+
+**Usage**
+
+```text
+opendumper identify [OPTIONS]
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `--source` | Drive device path or image file [default: /dev/sr0] | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Identify inserted media without dumping it
+
+Usage: opendumper identify [OPTIONS]
+
+Options:
+      --json             Emit machine-readable JSON instead of human text
+      --source <SOURCE>  Drive device path or image file [default: /dev/sr0]
+  -h, --help             Print help
+  -V, --version          Print version
+```
+
+</details>
+
+### `opendumper plan`
+
+Show what a dump would do without writing data
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ.
+
+**Usage**
+
+```text
+opendumper plan [OPTIONS]
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--drive` | Drive device path [default: /dev/sr0] | - | - |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Show what a dump would do without writing data
+
+Usage: opendumper plan [OPTIONS]
+
+Options:
+      --drive <DRIVE>  Drive device path [default: /dev/sr0]
+      --json           Emit machine-readable JSON instead of human text
+  -h, --help           Print help
+  -V, --version        Print version
+```
+
+</details>
+
+### `opendumper dump`
+
+Read media and write one or more image formats
+
+**Status:** partial (`partial`)
+
+> Evidence: docs/cli.md §2/§8.1: `bin-toc` and `bin-cue` are implemented; `chd` returns NOT_IMPLEMENTED.
+
+**Usage**
+
+```text
+opendumper dump [OPTIONS]
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--drive` | Drive device path | `/dev/sr0` | - |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `--format` | Image format to write (bin-toc, bin-cue; chd is not implemented) | `bin-toc` | `bin-toc`: Raw data file plus a cdrdao TOC sheet<br />`bin-cue`: Raw tracks plus a CUE sheet<br />`chd`: MAME Compressed Hunks of Data |
+| `--output` | Output directory (must not exist) | - | - |
+| `--allow-root` | Trusted root(s) the output must be inside. Defaults to the current directory | - | - |
+| `--subchannel` | Ask the drive for R-W subchannel data | - | - |
+| `--read-speed` | Read speed passed to the backend | - | - |
+| `--timeout-seconds` | Backend timeout in seconds | `1800` | - |
+| `--cdrdao` | Explicit cdrdao executable. Detected on PATH when omitted | - | - |
+| `--toc2cue` | Explicit toc2cue executable for CUE output. Detected on PATH when omitted | - | - |
+| `-h, --help` | Print help (see a summary with '-h') | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Read media and write one or more image formats
+
+Usage: opendumper dump [OPTIONS]
+
+Options:
+      --drive <DRIVE>
+          Drive device path
+          
+          [default: /dev/sr0]
+
+      --json
+          Emit machine-readable JSON instead of human text
+
+      --format <FORMAT>
+          Image format to write (bin-toc, bin-cue; chd is not implemented)
+
+          Possible values:
+          - bin-toc: Raw data file plus a cdrdao TOC sheet
+          - bin-cue: Raw tracks plus a CUE sheet
+          - chd:     MAME Compressed Hunks of Data
+          
+          [default: bin-toc]
+
+      --output <OUTPUT>
+          Output directory (must not exist)
+
+      --allow-root <PATH>
+          Trusted root(s) the output must be inside. Defaults to the current directory
+
+      --subchannel
+          Ask the drive for R-W subchannel data
+
+      --read-speed <READ_SPEED>
+          Read speed passed to the backend
+
+      --timeout-seconds <TIMEOUT_SECONDS>
+          Backend timeout in seconds
+          
+          [default: 1800]
+
+      --cdrdao <CDRDAO>
+          Explicit cdrdao executable. Detected on PATH when omitted
+
+      --toc2cue <TOC2CUE>
+          Explicit toc2cue executable for CUE output. Detected on PATH when omitted
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+```
+
+</details>
+
+### `opendumper status`
+
+Show the status of a job
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ.
+
+**Usage**
+
+```text
+opendumper status [OPTIONS] <JOB_ID>
+```
+
+**Arguments**
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<JOB_ID>` | Job identifier | - |
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Show the status of a job
+
+Usage: opendumper status [OPTIONS] <JOB_ID>
+
+Arguments:
+  <JOB_ID>  Job identifier
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper cancel`
+
+Request cancellation of a job
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ.
+
+**Usage**
+
+```text
+opendumper cancel [OPTIONS] <JOB_ID>
+```
+
+**Arguments**
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<JOB_ID>` | Job identifier | - |
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Request cancellation of a job
+
+Usage: opendumper cancel [OPTIONS] <JOB_ID>
+
+Arguments:
+  <JOB_ID>  Job identifier
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper resume`
+
+Resume an interrupted job
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ.
+
+**Usage**
+
+```text
+opendumper resume [OPTIONS] <JOB_ID>
+```
+
+**Arguments**
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<JOB_ID>` | Job identifier | - |
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Resume an interrupted job
+
+Usage: opendumper resume [OPTIONS] <JOB_ID>
+
+Arguments:
+  <JOB_ID>  Job identifier
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper verify`
+
+Verify an existing image
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ; README status table: NOT_IMPLEMENTED stub.
+
+**Usage**
+
+```text
+opendumper verify [OPTIONS] <IMAGE>
+```
+
+**Arguments**
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<IMAGE>` | Image or CUE sheet path | - |
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Verify an existing image
+
+Usage: opendumper verify [OPTIONS] <IMAGE>
+
+Arguments:
+  <IMAGE>  Image or CUE sheet path
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper compare`
+
+Compare two images or dump reports
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ.
+
+**Usage**
+
+```text
+opendumper compare [OPTIONS] <LEFT> <RIGHT>
+```
+
+**Arguments**
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<LEFT>` | First image or report | - |
+| `<RIGHT>` | Second image or report | - |
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Compare two images or dump reports
+
+Usage: opendumper compare [OPTIONS] <LEFT> <RIGHT>
+
+Arguments:
+  <LEFT>   First image or report
+  <RIGHT>  Second image or report
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper convert`
+
+Convert an existing image to another format
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ; README status table: NOT_IMPLEMENTED stub.
+
+**Usage**
+
+```text
+opendumper convert [OPTIONS] --format <FORMAT> <IMAGE>
+```
+
+**Arguments**
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<IMAGE>` | Existing image or CUE sheet path | - |
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--format` | Target format | - | `bin-toc`: Raw data file plus a cdrdao TOC sheet<br />`bin-cue`: Raw tracks plus a CUE sheet<br />`chd`: MAME Compressed Hunks of Data |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `--output` | Output path (not implemented yet; will refuse to overwrite existing data) | - | - |
+| `-h, --help` | Print help (see a summary with '-h') | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Convert an existing image to another format
+
+Usage: opendumper convert [OPTIONS] --format <FORMAT> <IMAGE>
+
+Arguments:
+  <IMAGE>
+          Existing image or CUE sheet path
+
+Options:
+      --format <FORMAT>
+          Target format
+
+          Possible values:
+          - bin-toc: Raw data file plus a cdrdao TOC sheet
+          - bin-cue: Raw tracks plus a CUE sheet
+          - chd:     MAME Compressed Hunks of Data
+
+      --json
+          Emit machine-readable JSON instead of human text
+
+      --output <OUTPUT>
+          Output path (not implemented yet; will refuse to overwrite existing data)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+```
+
+</details>
+
+### `opendumper report`
+
+Render a saved job report
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ.
+
+**Usage**
+
+```text
+opendumper report [OPTIONS] <JOB_ID>
+```
+
+**Arguments**
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<JOB_ID>` | Job identifier | - |
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Render a saved job report
+
+Usage: opendumper report [OPTIONS] <JOB_ID>
+
+Arguments:
+  <JOB_ID>  Job identifier
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper mcp`
+
+MCP server operations
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: `mcp serve` はスタブ (Phase 1); README status table: MCP server not started.
+
+**Usage**
+
+```text
+opendumper mcp [OPTIONS] <COMMAND>
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+- `serve`: Serve MCP over stdio
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+MCP server operations
+
+Usage: opendumper mcp [OPTIONS] <COMMAND>
+
+Commands:
+  serve  Serve MCP over stdio
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+### `opendumper mcp serve`
+
+Serve MCP over stdio
+
+**Status:** not implemented (`not_implemented`)
+
+> Evidence: docs/cli.md §2: スタブ (Phase 1); docs/mcp.md: MCP Server は未実装.
+
+**Usage**
+
+```text
+opendumper mcp serve [OPTIONS]
+```
+
+**Arguments**
+
+None
+
+**Options**
+
+| Option | Description | Default | Possible values |
+| --- | --- | --- | --- |
+| `--json` | Emit machine-readable JSON instead of human text | - | - |
+| `-h, --help` | Print help | - | - |
+| `-V, --version` | Print version | - | - |
+
+**Subcommands**
+
+None
+
+<details>
+<summary>Raw help output</summary>
+
+```text
+Serve MCP over stdio
+
+Usage: opendumper mcp serve [OPTIONS]
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+</details>
+
+## Exit codes
+
+Exit code values come from the `EXIT_*` constants in `crates/opendumper-cli/src/commands.rs`; meanings come from `docs/cli.md` §4.
+
+| Code | Constant | Meaning |
+| --- | --- | --- |
+| 0 | - | Success |
+| 1 | `EXIT_INTERNAL` | Internal error |
+| 2 | `EXIT_USAGE` | Argument or configuration error |
+| 3 | `EXIT_UNSUPPORTED` | Unsupported or not implemented |
+| 4 | `EXIT_ENVIRONMENT` | Device, permission or I/O error |
+
+---
+
+# MCP Reference
+
+Source: https://mao2009.github.io/OpenDumper/mcp-reference/
+
+<!-- Generated by website/scripts/generate.mjs. Do not edit by hand. Regenerate with: pnpm generate -->
+
+> **Generated page. This page is generated from `docs/mcp.md` and `website/src/data/mcp.json` by `website/scripts/generate.mjs`. Do not edit it by hand. Regenerate with `pnpm generate`.**
+
+> **Not implemented in v0.1.0. `opendumper mcp serve` returns `NOT_IMPLEMENTED` and exits with code 3. The tool names, schemas and error vocabulary on this page are design proposals from `docs/mcp.md`; they are not an available API.**
+
+## Implementation status
+
+- **Status:** `not_implemented` (not implemented)
+- **Transport:** `stdio (proposed)`
+- **`opendumper mcp serve` in v0.1.0:** `opendumper mcp serve` -> `NOT_IMPLEMENTED`, exit 3 (mcp serve is not implemented in this build)
+- **Design document status:** Phase 0 設計。MCP Server は未実装 (Phase 1)。
+
+## Transport notes (proposed)
+
+- 初期必須: stdio (OD-008)。標準入出力で JSON-RPC を話す。
+- ネットワーク公開 (HTTP) は初期範囲外。必要になった場合も認証・待ち受けアドレスを明示する。
+- stdout はプロトコル専用。ログ・進捗・診断は stderr に出す。
+- クライアントが終了したらジョブを孤児化させない (終了時にキャンセルまたは状態保存)。
+
+## Tools (proposed)
+
+Every tool below is a proposal. No JSON schema is published, so `schema` is `null`; do not treat these names as an API.
+
+| Tool | Availability | Schema | Input (docs/mcp.md) | Output (docs/mcp.md) |
+| --- | --- | --- | --- | --- |
+| `doctor` | proposed | `null` | なし | チェック一覧、未対応機能 |
+| `drives_list` | proposed | `null` | なし | ドライブ一覧 |
+| `inspect` | proposed | `null` | `drive` | 媒体・TOC・能力 |
+| `identify` | proposed | `null` | `source` | 媒体種別、確信度、根拠 |
+| `plan` | proposed | `null` | `drive`, `formats` | 実行計画、必要能力、予想される制約 |
+| `dump_start` | proposed | `null` | `drive`, `formats`, `output_dir`, `backend` (auto 可), `options` | `job_id` |
+| `job_status` | proposed | `null` | `job_id` | `job_state`、`quality`、進捗、エラー、成果物、バックエンド |
+| `job_cancel` | proposed | `null` | `job_id` | 受付状態 |
+| `job_resume` | proposed | `null` | `job_id` | 再開状態 |
+| `verify` | proposed | `null` | `image`, `dat?` | 品質状態と根拠 |
+| `compare` | proposed | `null` | `left`, `right` | 一致範囲・不一致 |
+| `convert` | proposed | `null` | `image`, `format`, `output` | 変換結果、情報欠落の警告 |
+| `report` | proposed | `null` | `job_id` | 保存済みレポート |
+
+Input and output summaries are quoted from `docs/mcp.md` (a Japanese design document). Tool and field names are unchanged.
+
+## Security constraints
+
+1. 任意コマンド実行ツールを作らない (SAFE-004)。
+2. 任意 SCSI コマンド実行ツールを作らない (SAFE-010)。許可された高水準操作のみ。
+3. 書き込み・消去・ファームウェア更新・フォーマットを公開しない (SAFE-003)。
+4. 入出力パスは許可ルート配下に正規化して制限し、`..` やシンボリックリンク経由の脱出を防ぐ。
+5. 既存ファイルの上書きは明示フラグがない限り拒否する (SAFE-002)。
+6. ネットワークアクセスを行わない。外部送信ツールを作らない (SAFE-008)。
+7. 外部ツールは許可リストと引数配列で実行し、シェルを使わない (SAFE-005)。
+8. ツール入力を信頼しない (媒体情報、ファイル名、CUE、DAT)。
+9. ドライブは排他制御し、同時ジョブを拒否する。
+10. stdio 以外へ無条件に公開しない (SAFE-007)。
+
+## Error vocabulary (design)
+
+Design only. A future MCP server would reuse the CLI error-code vocabulary; the CLI exit code is shown for reference and is not an MCP protocol value.
+
+| Code | Situation (docs/mcp.md §8) | CLI exit code (derived) |
+| --- | --- | --- |
+| `INVALID_ARGUMENT` | 不正な引数・スキーマ不一致 | 2 (`EXIT_USAGE`) |
+| `NOT_IMPLEMENTED` | 未実装ツール/形式 | 3 (`EXIT_UNSUPPORTED`) |
+| `DEVICE_UNAVAILABLE` | ドライブなし | 4 (`EXIT_ENVIRONMENT`) |
+| `PERMISSION_DENIED` | 権限不足 | 4 (`EXIT_ENVIRONMENT`) |
+| `IO` | I/O 失敗 | 4 (`EXIT_ENVIRONMENT`) |
+| `INTERNAL` | 内部不整合 | 1 (`EXIT_INTERNAL`) |
+
+---
+
+# Supported Formats
+
+Source: https://mao2009.github.io/OpenDumper/supported-formats/
+
+This page separates what the code can do from what has actually been verified on real
+media. A capability is never labelled available just because it is planned.
+
+## Status labels
+
+| Label | Meaning |
+| --- | --- |
+| **Implemented** | The code path exists and is covered by automated tests. |
+| **Real-media verified** | Exercised on at least one physical disc, with the result recorded in `docs/mvp.md`. |
+| **Real-media unverified** | Implemented, but not exercised on a physical disc. |
+| **Experimental** | Available, but its output is not validated and may change. |
+| **Planned** | Not implemented; described in the design or roadmap only. |
+| **Not supported** | Outside the current scope. |
+
+## Input media
+
+| Media | Status | Notes |
+| --- | --- | --- |
+| CD-ROM (data track) | **Implemented**, **Real-media verified** | PlayStation SLPS-01294 data-only disc, and the data tracks of the PC Engine disc. |
+| CD-DA (audio-only disc) | **Implemented**, **Real-media unverified** | Audio tracks in a Mixed Mode disc were handled, but a standalone audio CD was not verified. |
+| Mixed Mode CD | **Implemented**, **Real-media verified** | PC Engine CD-ROM² disc with 5 tracks. |
+| DVD / Blu-ray | **Not supported** | CD-family media only. |
+| PS2 | **Not supported** | No PS2 media handling or platform identification. |
+| GD-ROM | **Not supported** | - |
+
+Only CD-family media is in scope. The drive must be an MMC-compliant CD reader.
+
+## Platform identification
+
+`inspect --input` reads only the sectors needed to identify a platform. It accepts
+TOC/BIN or CUE/BIN. Identification failure does not fail a dump.
+
+| Platform | Status | Evidence |
+| --- | --- | --- |
+| PC Engine CD-ROM² | **Implemented**, **Real-media verified** | Identified on a real Mixed Mode disc. Signature: `PC Engine CD-ROM SYSTEM` at user-data offset `0x20` of LBA 1. |
+| PlayStation | **Implemented**, **Real-media verified** for one data-only disc | SLPS-01294 identified from the ISO 9660 root `SYSTEM.CNF;1` with `BOOT ... cdrom:`. PS1 CD-DA mixed media is **Real-media unverified**. |
+| Unknown platform | **Implemented** | Reported as `UNKNOWN`; the dump is still successful. |
+
+The result also reports `media_type`, `status`, `evidence` and a detector version.
+Platform identification does not change the quality state of a dump.
+
+## Output formats
+
+| Format | Command | Status | Notes |
+| --- | --- | --- | --- |
+| TOC + raw BIN | `dump --format bin-toc` | **Implemented**, **Real-media verified** | Default. Produces `disc.toc` and `disc.bin`. |
+| CUE + BIN | `dump --format bin-cue` | **Implemented**, **Real-media verified** | Uses `toc2cue`; the CUE is validated against the TOC for track count, mode, start position and pregap. Produces `disc.cue` and `disc.bin`. |
+| CHD | `dump --format chd` | **Not supported** | Returns `NOT_IMPLEMENTED` (exit 3). |
+| ISO | - | **Not supported** | No ISO output. |
+| FLAC / MP3 | - | **Not supported** | No compressed audio output or music metadata. |
+
+## Audio handling
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| CD-DA to little-endian PCM | **Implemented**, **Real-media verified** | cdrdao writes big-endian audio; OpenDumper converts 16-bit PCM samples to little-endian. Data tracks are preserved byte for byte. |
+| Reversibility | **Implemented**, verified by tests and on the PC Engine disc | Converting back reproduces the original audio data. |
+| Playback on emulators | **Real-media verified** (Owner-confirmed) | Basic boot, control and playback in Geargrafx and DuckStation. |
+| Quantitative playback comparison | **Real-media unverified** | Not performed. Whether the PC Engine BGM source is CD-DA is also unconfirmed. |
+| Audio offset correction | **Not supported** | Offset is uncorrected and accepted as a known limitation. |
+
+:::note[What little-endian means]
+`disc.bin` from CUE output contains audio as little-endian 16-bit PCM, the usual
+consumer convention. Data tracks keep their original byte order.
+:::
+
+## Subchannel
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| `--subchannel` with `bin-toc` | **Experimental** | The read is requested, but subchannel content is not validated. |
+| `--subchannel` with `bin-cue` | **Not supported** | Rejected early: subchannel cannot be represented in CUE/BIN. |
+
+## Drive and error capabilities
+
+| Capability | Status |
+| --- | --- |
+| C2 error detection | **Not supported** |
+| Redump DAT matching | **Not supported** |
+| Aaru / Redumper backends | **Planned** (not started) |
+| SCSI replay | **Planned** (deferred by the Owner) |
+| Advanced TOC grammar | **Planned** (follow-up issues) |
+
+The integrated dumping backend is **cdrdao**. It is not Aaru or Redumper.
+
+## What a successful dump proves
+
+Quality `READ_COMPLETE` means the backend exited successfully and basic artifact
+checks passed: TOC tracks and references, BIN existence, size, 2352-byte alignment
+and a minimum size. It does **not** prove that every sector is correct, that C2 errors
+are absent, that subchannel data is complete, or that the image matches an external
+reference. `READ_COMPLETE` is not `VERIFIED`.
+
+See [Compatibility](https://mao2009.github.io/OpenDumper/compatibility/) for the quality states and known
+limitations, and [CLI Reference](https://mao2009.github.io/OpenDumper/cli-reference/) for every option.
+
+---
+
+# Compatibility
+
+Source: https://mao2009.github.io/OpenDumper/compatibility/
+
+Compatibility is reported only from what was actually observed. A platform being
+listed here does not mean every disc for it is supported or verified.
+
+## Platforms and media
+
+| Platform | Status | Evidence |
+| --- | --- | --- |
+| PC Engine CD-ROM² | **Real-media verified** | One Mixed Mode disc (5 tracks). DATA integrity, CD-DA reversibility and a libcdio comparison were checked. The Owner confirmed boot, control and BGM/voice playback in Geargrafx. The BGM source being CD-DA and a quantitative comparison are **Real-media unverified**. |
+| PlayStation | **Real-media verified** for one data-only disc | Bushido Blade 2 (SLPS-01294), DATA only. The Owner confirmed boot, audio and control in DuckStation. PS1 **CD-DA mixed media is Real-media unverified**. |
+| Other platforms | **Not supported** | No platform identification or media handling. |
+| DVD / Blu-ray / PS2 / GD-ROM | **Not supported** | CD-family media only. |
+
+The verified discs are not bundled or reproduced. Only the results are recorded in
+`docs/mvp.md`.
+
+## Drive compatibility
+
+| Item | Value |
+| --- | --- |
+| Drive tested | `hp HLDS DVDRW GUD1N (LD04)` at `/dev/sr0` |
+| Number of drives tested | **One** |
+| Requirement | MMC-compliant CD-capable optical drive |
+| Other drives | **Real-media unverified**. Drive-dependent limitations are expected. |
+
+:::caution[One drive is not a compatibility matrix]
+Capabilities are not inferred from a spec sheet or from another drive. Different
+drives may behave differently, especially for audio offset and error reporting.
+:::
+
+## Quality states
+
+Job state and preservation quality are separate. A completed job is not a verified
+image.
+
+| State | Meaning |
+| --- | --- |
+| `UNKNOWN` | No quality evidence, or the state cannot be determined. |
+| `READ_COMPLETE` | The backend exited successfully and basic artifact checks passed. It does not guarantee sector accuracy, the absence of C2 errors, subchannel contents or agreement with an external reference. |
+| `CONSISTENT` | Multiple reads agreed. This is not proof of authenticity. |
+| `VERIFIED` | The whole disc matched an external trusted reference. |
+| `DEGRADED` | Information is missing or a documented fallback was used. |
+
+The current cdrdao path reaches **`READ_COMPLETE`**, not `VERIFIED`.
+
+## Known limitations
+
+| Limitation | Status |
+| --- | --- |
+| Audio read offset | Uncorrected (accepted by the Owner). |
+| C2 error detection | Not implemented. |
+| Redump DAT matching | Not implemented. |
+| Aaru / Redumper comparison | Not performed. |
+| Drive coverage | One drive measured. |
+| Subchannel | Requestable with `bin-toc` only; content not validated. |
+| PS1 CD-DA mixed media | Unverified. |
+| PCE BGM source and playback quantification | Unverified. |
+| Write / burn compatibility | Unverified. |
+| Clean OS environment | Unverified. |
+| CHD output | Not implemented. |
+| MCP server, GUI | Not implemented / not decided. |
+| SCSI replay | Not implemented (Owner-approved deferral). |
+
+## What is verified in v0.1.0
+
+- Basic dump, platform identification and emulator acceptance for PCE Mixed Mode and
+  PS1 data-only media.
+- TOC/BIN and CUE/BIN output.
+- PCE CD-DA conversion reversibility.
+- External libcdio comparison: 36,642,984 PCE audio samples matched with 0 differences,
+  and PS1 raw sectors matched.
+- Repeatability on the same drive and media.
+
+Not verified: PS1 CD-DA mixed media, PCE BGM source kind and quantitative comparison,
+write compatibility, subchannel integrity, multiple drives, a clean OS environment and
+Aaru/Redumper comparison. Deferred items are tracked in Issue #41; a deferral is not a
+verification success.
+
+OpenDumper does **not** guarantee Redump compliance or complete dumping quality.
+`READ_COMPLETE` and basic real-media acceptance are not proof of data authenticity.
+
+See [Supported Formats](https://mao2009.github.io/OpenDumper/supported-formats/) for format details and
+[Getting Started](https://mao2009.github.io/OpenDumper/getting-started/) for usage.
+
+---
+
+# Architecture
+
+Source: https://mao2009.github.io/OpenDumper/architecture/
+
+OpenDumper is a Rust workspace with four crates. The design keeps domain logic
+independent of the operating system and of any particular interface.
+
+## Design principles
+
+1. **One Application API**: the CLI, the MCP server and a future GUI call the same use
+   cases.
+2. **Dependencies point inward**: the domain does not know about the OS, devices, CLI,
+   MCP or GUI.
+3. **OS-specific code is isolated**: Linux, Windows and macOS differences stay in
+   platform crates.
+4. **No speculative abstraction**: crates and traits are added when a need is
+   demonstrated.
+5. **Failures are not hidden**: unavailable capabilities, data and quality are
+   returned in a structured form.
+
+## Crate layout
+
+| Crate | Responsibility |
+| --- | --- |
+| `opendumper-core` | Domain only: media, tracks, quality, job states, errors. No OS, CLI, MCP or GUI dependencies. |
+| `opendumper-app` | Application API, use cases and ports (including device abstraction). No OS-specific device I/O. |
+| `opendumper-platform-linux` | Linux device backend; implements the ports from `opendumper-app`. |
+| `opendumper-cli` | The `opendumper` binary; wires app, core and platform together. |
+
+Future crates are added only when needed, for example `opendumper-mcp` when the MCP
+server is implemented, or `opendumper-platform-windows` when Windows support starts.
+
+## Dependency direction
+
+```text
+core  <-  app  <-  platform-linux
+  ^        ^             ^
+  |        |             |
+  +--------+------ cli --+
+```
+
+Forbidden: `core` depending on `app`, `platform-*`, `cli`, `mcp` or a GUI; `app`
+depending on `platform-*`, `cli`, `mcp` or a GUI; `platform-*` depending on `cli`,
+`mcp` or a GUI; and dependency cycles. The direction is checked mechanically by
+`architecture.contract.json`.
+
+## Interfaces over one API
+
+The CLI is one adapter. The MCP server, when implemented, will be another adapter over
+the same Application API rather than a second implementation. The MCP server is **not
+implemented** in v0.1.0; `opendumper mcp serve` returns `NOT_IMPLEMENTED`.
+
+Interfaces handle argument parsing, human or JSON rendering and exit codes. Use-case
+logic, job state and quality decisions belong to the application and domain layers.
+
+## Dumping pipeline
+
+The v0.1.0 dump path integrates **cdrdao** as an external process:
+
+```text
+CLI -> Application API -> Drive/backend services
+    -> cdrdao (external process, no shell)
+    -> artifact validation (TOC references, BIN size/alignment)
+    -> quality evaluation (READ_COMPLETE)
+```
+
+External processes are invoked with an argument array, never through a shell. The
+process layer enforces a timeout and cancellation, separates stdout and stderr, and
+checks the child process group on exit. A zero exit code alone is not success: the
+TOC tracks and `DATAFILE` references are validated, and artifacts are committed
+without overwriting existing data.
+
+The backend integration is cdrdao in the MVP. Aaru and Redumper are **Planned** and
+have not been started; CHD output is **Not supported**.
+
+## Job state and quality
+
+Job state (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`, `INTERRUPTED`) and
+preservation quality (`UNKNOWN`, `READ_COMPLETE`, `CONSISTENT`, `VERIFIED`, `DEGRADED`)
+are separate types. `COMPLETED` only means the worker finished. Only `VERIFIED` means
+the whole disc matched a trusted external reference.
+
+## Platform isolation
+
+Drive enumeration and device access live in `opendumper-platform-linux`. The
+application layer talks to ports, not to `/dev` nodes or sysfs. This keeps the domain
+portable and lets a future Windows or macOS backend implement the same contracts
+without changing use-case logic.
+
+## Further reading
+
+- [docs/architecture.md](https://github.com/mao2009/OpenDumper/blob/main/docs/architecture.md)
+- [docs/cli.md](https://github.com/mao2009/OpenDumper/blob/main/docs/cli.md)
+- [docs/mcp.md](https://github.com/mao2009/OpenDumper/blob/main/docs/mcp.md)
+- [docs/requirements.md](https://github.com/mao2009/OpenDumper/blob/main/docs/requirements.md)
+- [CLI Reference](https://mao2009.github.io/OpenDumper/cli-reference/) and [MCP Reference](https://mao2009.github.io/OpenDumper/mcp-reference/)
+
+---
+
+# Roadmap
+
+Source: https://mao2009.github.io/OpenDumper/roadmap/
+
+The roadmap prioritizes a usable MVP over breadth. Progress is judged by what a user
+can actually do, not by test counts or infrastructure completeness.
+
+:::note[Planned is not a commitment]
+Items below are **Planned** or still undecided unless stated otherwise. Order, scope
+and timing can change. Nothing here is a promise of a future release.
+:::
+
+## Current position
+
+| Area | Status |
+| --- | --- |
+| Phase 0 foundation and architecture | Complete |
+| Phase 1 foundation (Application API, capability model, external process, cdrdao) | Implemented |
+| Platform identification for PC Engine CD-ROM² and PlayStation | Implemented, real-media verified (with limits) |
+| Analyzer required check | Complete |
+| First real-media dump and emulator acceptance | Reached for PCE Mixed Mode and PS1 data-only |
+| PS1 CD-DA mixed media, C2, offset, Redump matching | Not implemented or deferred |
+
+v0.1.0 is the first MVP release: a Linux CLI that dumps through cdrdao to TOC/BIN or
+CUE/BIN. Quality reaches `READ_COMPLETE`, not `VERIFIED`.
+
+## Near-term priorities
+
+| Priority | Work | Status |
+| --- | --- | --- |
+| 1 | Backend expansion: Aaru integration | **Planned** |
+| 1 | Backend expansion: Redumper integration | **Planned** |
+| 1 | Backend selection based on media and drive capabilities | **Planned** |
+| 2 | CHD conversion via chdman interoperability | **Planned** |
+| 3 | CLI completion (`verify`, `convert`, job state) | **Planned** |
+| 4 | MCP stdio server | **Planned** |
+| 5 | Quality improvements and advanced job management | **Planned** |
+
+CHD support and a possible v0.1.1 release are tracked separately from this website;
+they do not depend on it. The website can be updated before or after either.
+
+## Later and undecided
+
+| Item | State |
+| --- | --- |
+| Audio offset detection and correction | **Planned** (Phase 2 or later) |
+| C2 error detection | **Planned** |
+| Redump DAT matching | **Planned** |
+| AccurateRip matching | **Planned** |
+| Aaru / Redumper comparison | **Planned** |
+| Advanced TOC grammar | **Planned** |
+| GUI | Undecided, not started |
+| Windows / macOS support | **Planned** as a long-term extension; not started |
+| Music CD ripping and metadata | **Planned** as a future extension; not implemented |
+| DVD ripping | **Planned** as a future extension; not supported |
+
+## MVP scope (Owner-confirmed)
+
+The MVP targets Linux CLI dumping with cdrdao, TOC/BIN output, basic artifact
+validation, safe failure behavior, repeatability checks, platform identification,
+required analyzers, and explicit quality states and known limitations.
+
+Deliberately outside the MVP: full job management and persistence, the MCP server,
+CHD conversion, Aaru/Redumper integration, advanced filesystem sandboxing, a GUI,
+Windows/macOS, and new abstraction frameworks.
+
+High-accuracy features are separated from MVP completion, but mandatory safety
+requirements such as preventing data destruction and overwriting are not deferred.
+
+## How to follow progress
+
+- [Issues](https://github.com/mao2009/OpenDumper/issues) - current work and deferrals.
+- [docs/roadmap.md](https://github.com/mao2009/OpenDumper/blob/main/docs/roadmap.md) - the full roadmap.
+- [Changelog](https://mao2009.github.io/OpenDumper/changelog/) - what has actually shipped.
+- [Compatibility](https://mao2009.github.io/OpenDumper/compatibility/) - what has actually been verified.
+
+---
+
+# Changelog
+
+Source: https://mao2009.github.io/OpenDumper/changelog/
+
+OpenDumper follows [Keep a Changelog](https://keepachangelog.com/) and Semantic
+Versioning. Only released versions are listed here.
+
+- [GitHub Releases](https://github.com/mao2009/OpenDumper/releases)
+- [CHANGELOG.md](https://github.com/mao2009/OpenDumper/blob/main/CHANGELOG.md)
+- [v0.1.0 release notes](https://github.com/mao2009/OpenDumper/blob/main/docs/release-notes-v0.1.0.md)
+
+## v0.1.0 - 2026-12-21
+
+The first MVP release: a Linux CLI that preserves optical discs through cdrdao and
+writes TOC/BIN or validated CUE/BIN artifacts.
+
+### Highlights
+
+- **Two output formats**: `dump --format bin-toc` (TOC + raw BIN) and
+  `dump --format bin-cue` (CUE + BIN via `toc2cue`).
+- **CD-DA audio conversion** from cdrdao's big-endian byte order to little-endian
+  16-bit PCM. Data tracks are untouched and the conversion is reversible.
+- **Validated CUE**: track count, mode, start position and pregap are compared with
+  the TOC, and the final CUE is re-checked next to the staged BIN before commit.
+- **Safe outputs**: existing output paths are never overwritten, and a failed dump
+  does not commit a final artifact.
+- **Platform identification** for PC Engine CD-ROM² and PlayStation from TOC/BIN or
+  CUE/BIN (`inspect --input`).
+- **Machine-readable output** with a documented, tested `--json` contract.
+
+### Added
+
+- cdrdao-backed `dump` producing a TOC and one raw BIN.
+- CUE/BIN output through a validated `toc2cue` conversion, with `--toc2cue PATH` and
+  CUE-only `inspect --input` support.
+- CD-DA audio conversion with byte-for-byte data-track preservation and a reversible
+  transform.
+- An independent audio-range oracle and rejection tests for unproven track boundaries,
+  explicit-length mismatches, overlapping/odd/overflowing ranges, unaligned starts and
+  unsupported TOC forms.
+- Platform identification for PC Engine CD-ROM² and PlayStation from both TOC/BIN and
+  CUE/BIN.
+- JSON contract tests for `DumpResult`: `toc_path` is omitted for CUE output and
+  `cue_path` is present.
+- Basic real-media acceptance for a PC Engine CD-ROM² Mixed Mode disc (5 tracks) and a
+  PlayStation disc (SLPS-01294, single MODE2 data track), with Owner-confirmed emulator
+  boot and playback.
+
+### Changed
+
+- The TOC reference grammar is shared by all parsing paths and rejects duplicate
+  offsets, offsets after values, extra values and unknown tokens.
+- The final CUE is re-validated next to the staged BIN before commit.
+- `--subchannel` with `--format bin-cue`, and `RW`/`RW_RAW` tracks in CUE output, are
+  rejected explicitly. TOC/BIN subchannel behavior is unchanged.
+
+### Fixed
+
+- `bin-cue` accepts the cdrdao disc headers `CD_ROM`, `CD_DA` and `CD_I`.
+- Work-directory cleanup failures are reported in `limitations` instead of being
+  silently ignored.
+
+### Known limitations
+
+- Quality is `READ_COMPLETE`, not `VERIFIED`.
+- Audio offset is uncorrected, C2 errors are not detected, and Redump DAT matching is
+  not implemented.
+- PS1 CD-DA mixed media and standalone CD-DA media are unverified.
+- Subchannel content is not validated, and `--subchannel` cannot be combined with
+  `bin-cue`.
+- Whether the PCE BGM source is CD-DA, quantitative playback comparison, and
+  burning/write compatibility are unverified.
+- CHD output, music metadata, the MCP server and the GUI are not implemented.
+- `commit_directory` does not guarantee atomic visibility if the process is killed
+  while copying (tracked in Issue #9).
+
+---
+
+# Contributing
+
+Source: https://mao2009.github.io/OpenDumper/contributing/
+
+Contributions are welcome when they are small, evidence-backed and tied to an Issue.
+Large speculative changes are discouraged.
+
+## Before you start
+
+1. Open or claim an Issue with clear acceptance criteria.
+2. Create **one branch for that Issue**.
+3. Keep the change scoped; do not mix unrelated refactoring.
+4. Run the local checks.
+5. Open a Draft PR that states what was verified and what was not.
+6. Wait for independent review and Owner approval. Do not merge.
+
+The repository-wide rules for AI and human contributors are in
+[AGENTS.md](https://github.com/mao2009/OpenDumper/blob/main/AGENTS.md). The general
+workflow is in [CONTRIBUTING.md](https://github.com/mao2009/OpenDumper/blob/main/CONTRIBUTING.md).
+
+## Development environment
+
+| Requirement | Notes |
+| --- | --- |
+| Linux | Primary development platform. |
+| Rust 1.88+ | MSRV, Rust Edition 2024. |
+| Git | - |
+| cdrdao | Optional for building and testing; needed only for real dumping or explicit integration tests. |
+
+External tools such as cdrdao, chdman and redumper are never required to build or test
+the project.
+
+```sh
+cargo build --workspace --locked
+cargo test --workspace --locked
+```
+
+## Required checks
+
+Run these before opening a PR:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+tools/analyzers/run.sh --all --format json --base origin/main
+```
+
+| Gate | Command | On failure |
+| --- | --- | --- |
+| Formatting | `cargo fmt --all -- --check` | Block |
+| Lint | `cargo clippy --workspace --all-targets -- -D warnings` | Block |
+| Tests | `cargo test --workspace` | Block |
+| Build | `cargo build --workspace --locked` | Block |
+| Analyzers | `tools/analyzers/run.sh --all --format json --base origin/main` | Required check; do not hide failures |
+| Dependency licenses | `cargo deny check` | Block |
+| Known vulnerabilities | `cargo audit` | Block, or record an explicit exception |
+| Independent review | Separate read-only session | Block |
+
+Analyzer setup is described in
+[docs/analyzers.md](https://github.com/mao2009/OpenDumper/blob/main/docs/analyzers.md).
+Never disable lints in bulk, delete tests, weaken a gate, or hide a failure with
+`|| true` / `continue-on-error`.
+
+## Website checks
+
+The website is a separate Astro/Starlight project under `website/`:
+
+```sh
+cd website
+pnpm install
+pnpm build
+pnpm check:links
+pnpm check:i18n
+pnpm check:machine
+```
+
+`pnpm generate` regenerates the CLI and MCP reference pages from the implementation
+and design documents; `pnpm verify:docs` fails on drift. See
+[website/README.md](https://github.com/mao2009/OpenDumper/blob/main/website/README.md).
+
+## Pull request content
+
+- Linked Issue and purpose.
+- Behaviour change and affected interfaces (CLI, MCP, library).
+- Verification actually performed, with commands and results.
+- Known limitations and unverified areas.
+- Any Owner decision that is still required.
+
+## Review and merge rules
+
+- An **independent read-only review** is required before a PR is considered ready.
+- The implementer never performs the independent review of their own change.
+- **Owner approval is required for merge.** Agents never merge to the default branch.
+- Required CI checks must succeed on the final HEAD before a Draft is marked ready.
+
+## Commit messages
+
+Use imperative, descriptive messages and reference the Issue when the project
+convention requires it.
+
+## License
+
+Contributions are accepted under the repository's MIT license unless an Issue states
+otherwise.
+
+---
+
+# License
+
+Source: https://mao2009.github.io/OpenDumper/license/
+
+OpenDumper itself is released under the **MIT License**. The full text is in
+[LICENSE](https://github.com/mao2009/OpenDumper/blob/main/LICENSE).
+
+```text
+MIT License
+
+Copyright (c) 2026 loach
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+See the repository `LICENSE` file for the complete, authoritative text.
+
+## What the MIT license allows
+
+Under the MIT license you may use, copy, modify, merge, publish, distribute,
+sublicense and sell copies of OpenDumper, provided the copyright notice and
+permission notice are included in all copies or substantial portions. The software is
+provided **without warranty**, as stated in the license.
+
+## Third-party components
+
+Third-party software keeps its own license. OpenDumper's MIT license does not replace
+those terms.
+
+| Component | Role | License | Bundled? |
+| --- | --- | --- | --- |
+| cdrdao | Dumping backend, called as an external process | GPL-2.0 | **No** - installed by the user |
+| toc2cue | TOC to CUE conversion, part of cdrdao | GPL-2.0 | **No** |
+| Rust dependencies (`clap`, `serde`, `thiserror`, `nix`, ...) | Libraries linked into the binary | MIT / Apache-2.0 / MIT | Static link as recorded in `Cargo.lock` |
+| Aaru / Redumper | Planned comparison backends; not started | GPL-3.0 per their projects | **No** |
+| chdman | Planned CHD interoperability check | MAME project terms | **No** |
+
+The runtime dumping backend in v0.1.0 is cdrdao. OpenDumper invokes it as a separate
+program; it does not link cdrdao into the OpenDumper binary. Distribution obligations
+for external tools are evaluated separately and are not assumed to disappear because
+the tool runs as a separate process.
+
+See [docs/dependencies.md](https://github.com/mao2009/OpenDumper/blob/main/docs/dependencies.md)
+for the recorded dependency evaluation and license notes.
+
+## Redistribution
+
+If you redistribute OpenDumper, keep `LICENSE` with the binary and do not add
+third-party programs to the same distribution without checking their terms. GPL tools
+such as cdrdao are deliberately not bundled. Their obligations depend on how they are
+combined or distributed, which is evaluated separately.
+
+## What this page is not
+
+This page summarizes project licensing for convenience. It is not legal advice, and
+it does not state a legal conclusion about combined works or redistribution. Consult a
+qualified professional for legal questions.
+
+For how to contribute under the MIT license, see [Contributing](https://mao2009.github.io/OpenDumper/contributing/).

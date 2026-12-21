@@ -1,0 +1,46 @@
+# OpenDumper
+
+> Open-source, AI-ready optical disc preservation tool for retro game media, built on cdrdao.
+
+OpenDumper v0.1.0 is a Linux x86_64 command-line tool that dumps CD-family media
+(CD-ROM, CD-DA and Mixed Mode CD) to TOC/BIN or validated CUE/BIN. This is the
+official documentation site: https://mao2009.github.io/OpenDumper/ (English) and https://mao2009.github.io/OpenDumper/ja/ (Japanese, 日本語).
+
+Status: v0.1.0, released 2026-12-21, Linux x86_64 only (glibc 2.39 or newer
+for the prebuilt binary). Dump quality reaches READ_COMPLETE, which is not VERIFIED.
+
+Not implemented in v0.1.0: the MCP server (`opendumper mcp serve` returns
+NOT_IMPLEMENTED), CHD output, `verify` and `convert`, and the GUI.
+
+## Docs
+
+- [Home](https://mao2009.github.io/OpenDumper/): Overview, current status and quick start.
+- [Download](https://mao2009.github.io/OpenDumper/download/): v0.1.0 release assets and the verified install procedure.
+- [Getting Started](https://mao2009.github.io/OpenDumper/getting-started/): Install, check the drive, dump a disc, inspect an image and troubleshoot.
+- [CLI Reference](https://mao2009.github.io/OpenDumper/cli-reference/): Every command and option, with implementation status.
+- [MCP Reference](https://mao2009.github.io/OpenDumper/mcp-reference/): Proposed MCP tools. The MCP server is not implemented.
+- [Supported Formats](https://mao2009.github.io/OpenDumper/supported-formats/): Media, platforms, output formats and audio handling.
+- [Compatibility](https://mao2009.github.io/OpenDumper/compatibility/): Verified platforms, drives, quality states and known limitations.
+- [Architecture](https://mao2009.github.io/OpenDumper/architecture/): Crate layout, dependency direction and design principles.
+- [Roadmap](https://mao2009.github.io/OpenDumper/roadmap/): Planned work. Plans are not commitments.
+- [Changelog](https://mao2009.github.io/OpenDumper/changelog/): Released versions and their changes.
+- [Contributing](https://mao2009.github.io/OpenDumper/contributing/): Build, test, review and merge rules.
+- [License](https://mao2009.github.io/OpenDumper/license/): MIT license and third-party components.
+- [Japanese documentation (日本語)](https://mao2009.github.io/OpenDumper/ja/): The same pages in Japanese.
+
+## Machine-readable
+
+- [llms-full.txt](https://mao2009.github.io/OpenDumper/llms-full.txt): All English documentation pages in one Markdown file.
+- [cli.json](https://mao2009.github.io/OpenDumper/machine/cli.json): CLI commands, arguments, options and exit codes as JSON.
+- [mcp.json](https://mao2009.github.io/OpenDumper/machine/mcp.json): Proposed MCP tools and transport notes; the server is not implemented.
+- [version.json](https://mao2009.github.io/OpenDumper/machine/version.json): Current version, release date, platform and status.
+- [releases.json](https://mao2009.github.io/OpenDumper/machine/releases.json): Release metadata, assets and checksums file.
+
+## Optional
+
+- [GitHub repository](https://github.com/mao2009/OpenDumper): Source code, issues and pull requests.
+- [GitHub Releases](https://github.com/mao2009/OpenDumper/releases): Release assets and notes.
+- [v0.1.0 release notes](https://github.com/mao2009/OpenDumper/blob/main/docs/release-notes-v0.1.0.md): Full release statement.
+- [MVP usage and acceptance](https://github.com/mao2009/OpenDumper/blob/main/docs/mvp.md): Usage, constraints and acceptance results.
+- [はじめに (Japanese Getting Started)](https://mao2009.github.io/OpenDumper/ja/getting-started/): Japanese install and usage guide.
+- [CLI リファレンス (Japanese CLI Reference)](https://mao2009.github.io/OpenDumper/ja/cli-reference/): Japanese command reference.

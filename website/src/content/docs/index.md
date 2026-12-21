@@ -85,7 +85,8 @@ troubleshooting.
 
 ## AI-ready
 
-OpenDumper is designed to be usable by AI agents as well as people. A
-machine-readable summary at `/llms.txt` is planned for the site; it is not published
-yet. Until then, the [CLI Reference](/OpenDumper/cli-reference/) and
-[MCP Reference](/OpenDumper/mcp-reference/) are the most structured pages.
+OpenDumper is designed to be usable by AI agents as well as people. The site
+publishes a machine-readable summary at [llms.txt](/OpenDumper/llms.txt), with the
+full English documentation at [llms-full.txt](/OpenDumper/llms-full.txt). The
+[CLI Reference](/OpenDumper/cli-reference/) and [MCP Reference](/OpenDumper/mcp-reference/)
+remain the most structured pages.

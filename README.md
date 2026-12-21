@@ -2,9 +2,12 @@
 
 **OpenDumper v0.1.0 MVP — Linux CLI for optical disc dumping via cdrdao.**
 
-Implemented: `dump` (`bin-toc`, `bin-cue`), `inspect`, `identify`, `doctor`,
-`drives`, JSON output. Not implemented yet: `verify`, `convert`, `resume`,
-`cancel`, the MCP server, CHD output, music-CD ripping and metadata.
+**Official website: <https://mao2009.github.io/OpenDumper/>** (AI agents:
+[`llms.txt`](https://mao2009.github.io/OpenDumper/llms.txt)).
+
+Implemented: `dump` (`bin-toc`, `bin-cue`), `inspect --input`, `doctor`,
+`drives`, JSON output. Not implemented yet: `identify`, `verify`, `convert`,
+`resume`, `cancel`, the MCP server, CHD output, music-CD ripping and metadata.
 
 OpenDumper is an open-source, AI-ready optical disc preservation tool focused on
 retro-game media: dumping, verification, format conversion and archival.

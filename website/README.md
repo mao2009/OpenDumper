@@ -109,3 +109,32 @@ pnpm check:i18n     # English/Japanese page parity and frontmatter
 pnpm check:links    # internal links/assets in dist/ (run after pnpm build)
 pnpm check:machine  # JSON shape, required keys, no local paths or secrets
 ```
+
+## AI-first documentation
+
+The site is also an information source for AI agents, and none of these artifacts
+requires JavaScript:
+
+| Artifact | Purpose |
+| --- | --- |
+| `public/llms.txt` | Concise, link-rich index following <https://llmstxt.org/> |
+| `public/llms-full.txt` | All twelve English documentation pages in one Markdown file |
+| `public/machine/cli.json` | Copy of the generated `src/data/cli.json` |
+| `public/machine/mcp.json` | Copy of the generated `src/data/mcp.json` |
+| `public/machine/version.json` | Version, release date, URLs, platform and status summary |
+| `public/machine/releases.json` | Release metadata validated against `CHANGELOG.md` and the release notes |
+
+`src/data/releases.json` is curated by hand. The generator validates it against
+`CHANGELOG.md` (version and date) and the release notes (assets, checksums file,
+notes URL, what was not provided) and never invents assets.
+
+```sh
+pnpm generate:ai   # write the artifacts above
+pnpm check:ai      # validate structure, links, JSON, paths and release data
+```
+
+Generation is deterministic: it reads repository files only (no network access)
+and writes no timestamps, usernames or absolute paths, so running it twice
+produces no diff. `check:ai` resolves every site link in `llms.txt` against the
+files the build emits (`public/` plus the documentation pages) and, when `dist/`
+exists, against the built site.

@@ -83,7 +83,8 @@ opendumper inspect --input "$HOME/dumps/game-01"
 
 ## AI 対応
 
-OpenDumper は、人間だけでなく AI エージェントからも使えるように設計されています。サイトの
-`/llms.txt` に機械可読の概要を置く計画はありますが、まだ公開していません。それまでは
+OpenDumper は、人間だけでなく AI エージェントからも使えるように設計されています。サイトでは
+機械可読の概要を [llms.txt](/OpenDumper/llms.txt) として公開し、英語ドキュメント全体は
+[llms-full.txt](/OpenDumper/llms-full.txt) にまとめています。あわせて
 [CLI リファレンス](/OpenDumper/ja/cli-reference/)と
-[MCP リファレンス](/OpenDumper/ja/mcp-reference/)が最も構造化されたページです。
+[MCP リファレンス](/OpenDumper/ja/mcp-reference/)も参照してください。

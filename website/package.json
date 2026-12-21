@@ -12,6 +12,8 @@
     "preview": "astro preview",
     "check": "astro check",
     "generate": "node scripts/generate.mjs",
+    "generate:ai": "node scripts/generate-ai.mjs",
+    "check:ai": "node scripts/check-ai.mjs",
     "verify:docs": "node scripts/generate.mjs --check",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:links": "node scripts/check-links.mjs",
