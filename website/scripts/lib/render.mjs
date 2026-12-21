@@ -49,8 +49,21 @@ function statusLabel(locale, status) {
   return label;
 }
 
-function renderCommandSection(command, status, labels, locale) {
+function renderCommandSection(command, status, knownUnimplemented, labels, locale) {
   const lines = [];
+  const unimplementedOptions = new Set();
+  const unimplementedValues = new Set();
+  for (const variant of knownUnimplemented) {
+    if (variant.command !== command.path.join(' ')) {
+      continue;
+    }
+    if (variant.value === null) {
+      unimplementedOptions.add(variant.option);
+    } else {
+      unimplementedValues.add(`${variant.option}\u0000${variant.value}`);
+    }
+  }
+  const marker = ' ⚠️';
   lines.push(`### ${code(command.path.join(' '))}`, '');
   if (command.about) {
     lines.push(command.about, '');
@@ -97,17 +110,30 @@ function renderCommandSection(command, status, labels, locale) {
         option.possible_values.length === 0
           ? '-'
           : option.possible_values
-              .map((value) =>
-                value.description
+              .map((value) => {
+                const text = value.description
                   ? `${code(value.name)}: ${cell(value.description)}`
-                  : code(value.name),
-              )
+                  : code(value.name);
+                return unimplementedValues.has(`${option.flags}\u0000${value.name}`)
+                  ? `${text}${marker}`
+                  : text;
+              })
               .join('<br />');
       lines.push(
-        `| ${code(option.flags)} | ${cell(option.description)} | ${option.default === null ? '-' : code(option.default)} | ${values} |`,
+        `| ${code(option.flags)}${unimplementedOptions.has(option.flags) ? marker : ''} | ${cell(option.description)} | ${option.default === null ? '-' : code(option.default)} | ${values} |`,
       );
     }
     lines.push('');
+    const marked = [
+      ...[...unimplementedOptions].map((flags) => code(flags)),
+      ...[...unimplementedValues].map((key) => {
+        const [flags, value] = key.split('\u0000');
+        return `${code(flags)}=${code(value)}`;
+      }),
+    ];
+    if (marked.length > 0) {
+      lines.push(`> ⚠️ ${labels.notImplemented}: ${marked.join(', ')}`, '');
+    }
   }
 
   lines.push(`**${labels.subcommands}**`, '');
@@ -126,7 +152,7 @@ function renderCommandSection(command, status, labels, locale) {
   return lines;
 }
 
-export function renderCliPage({ cli, statuses, locale }) {
+export function renderCliPage({ cli, statuses, knownUnimplemented = [], locale }) {
   const labels = CLI_LABELS[locale];
   if (!labels) {
     throw new Error(`unknown locale: ${locale}`);
@@ -164,7 +190,13 @@ export function renderCliPage({ cli, statuses, locale }) {
   lines.push(`## ${labels.commands}`, '');
   for (const command of cli.commands) {
     lines.push(
-      ...renderCommandSection(command, statuses[command.path.join(' ')], labels, locale),
+      ...renderCommandSection(
+        command,
+        statuses[command.path.join(' ')],
+        knownUnimplemented,
+        labels,
+        locale,
+      ),
     );
   }
 
@@ -194,13 +226,14 @@ export function renderMcpPage({ mcp, locale }) {
   const lines = [
     ...frontmatter({ title: labels.title, description: labels.description }),
     ...pageHeader(labels),
-    `> **${labels.warning}**`,
+    `> **${labels.warning.replaceAll('{exitCode}', String(mcp.mcp_serve.exit_code))}**`,
     '',
     `## ${labels.implementationStatus}`,
     '',
-    `- **${labels.status}:** ${code(mcp.implementation_status)} (${
-      locale === 'ja' ? STATUS_LABELS.ja.not_implemented : STATUS_LABELS.en.not_implemented
-    })`,
+    `- **${labels.status}:** ${code(mcp.implementation_status)} (${statusLabel(
+      locale,
+      mcp.implementation_status,
+    )})`,
     `- **${labels.transport}:** ${code(mcp.transport)}`,
     `- **${labels.mcpServe}:** ${code(mcp.mcp_serve.command)} -> ${code(
       mcp.mcp_serve.error.code,

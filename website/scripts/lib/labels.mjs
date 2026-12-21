@@ -48,6 +48,7 @@ export const CLI_LABELS = {
     argument: 'Argument',
     option: 'Option',
     descriptionColumn: 'Description',
+    notImplemented: 'not implemented',
   },
   ja: {
     title: 'CLI リファレンス',
@@ -81,6 +82,7 @@ export const CLI_LABELS = {
     argument: '引数',
     option: 'オプション',
     descriptionColumn: '説明',
+    notImplemented: '未実装',
   },
 };
 
@@ -91,7 +93,7 @@ export const MCP_LABELS = {
     generated:
       'Generated page. This page is generated from `docs/mcp.md` and `website/src/data/mcp.json` by `website/scripts/generate.mjs`. Do not edit it by hand. Regenerate with `pnpm generate`.',
     warning:
-      'Not implemented in v0.1.0. `opendumper mcp serve` returns `NOT_IMPLEMENTED` and exits with code 3. The tool names, schemas and error vocabulary on this page are design proposals from `docs/mcp.md`; they are not an available API.',
+      'Not implemented in v0.1.0. `opendumper mcp serve` returns `NOT_IMPLEMENTED` and exits with code {exitCode}. The tool names, schemas and error vocabulary on this page are design proposals from `docs/mcp.md`; they are not an available API.',
     implementationStatus: 'Implementation status',
     status: 'Status',
     mcpServe: '`opendumper mcp serve` in v0.1.0',
@@ -125,7 +127,7 @@ export const MCP_LABELS = {
     generated:
       '生成ページ。このページは `docs/mcp.md` と `website/src/data/mcp.json` から `website/scripts/generate.mjs` が生成しています。手動で編集しないでください。再生成は `pnpm generate` です。',
     warning:
-      'v0.1.0 では未実装です。`opendumper mcp serve` は `NOT_IMPLEMENTED` を返し、終了コード 3 で終了します。このページのツール名・スキーマ・エラー語彙は `docs/mcp.md` の設計提案であり、利用可能な API ではありません。',
+      'v0.1.0 では未実装です。`opendumper mcp serve` は `NOT_IMPLEMENTED` を返し、終了コード {exitCode} で終了します。このページのツール名・スキーマ・エラー語彙は `docs/mcp.md` の設計提案であり、利用可能な API ではありません。',
     implementationStatus: '実装状況',
     status: '状態',
     mcpServe: 'v0.1.0 の `opendumper mcp serve`',

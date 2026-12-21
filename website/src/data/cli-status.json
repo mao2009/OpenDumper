@@ -4,6 +4,20 @@
     "docs/cli.md §2",
     "README.md"
   ],
+  "known_unimplemented": [
+    {
+      "command": "opendumper dump",
+      "option": "--format",
+      "value": "chd",
+      "evidence": "commands.rs run_dump: ImageFormat::Chd calls not_implemented(\"dump --format chd\")."
+    },
+    {
+      "command": "opendumper inspect",
+      "option": "--drive",
+      "value": null,
+      "evidence": "commands.rs run_inspect: --drive calls not_implemented(\"inspect --drive\")."
+    }
+  ],
   "statuses": {
     "opendumper": {
       "status": "partial",

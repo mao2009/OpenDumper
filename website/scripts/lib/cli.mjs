@@ -98,11 +98,15 @@ function parseDescription(rawLines) {
   for (const line of rawLines) {
     const trimmed = line.trim();
     if (trimmed === '') {
+      // A blank line ends a Possible values block; anything after it belongs
+      // to the description or to the next section.
+      inPossibleValues = false;
       continue;
     }
     const defaultMatch = trimmed.match(/^\[default: (.*)\]$/);
     if (defaultMatch) {
       defaultValue = defaultMatch[1];
+      inPossibleValues = false;
       continue;
     }
     const possibleMatch = trimmed.match(/^\[possible values: (.*)\]$/);
@@ -110,6 +114,7 @@ function parseDescription(rawLines) {
       for (const value of possibleMatch[1].split(',')) {
         possibleValues.push({ name: value.trim(), description: '' });
       }
+      inPossibleValues = false;
       continue;
     }
     if (trimmed === 'Possible values:') {
@@ -123,6 +128,14 @@ function parseDescription(rawLines) {
           name: valueMatch[1].trim(),
           description: valueMatch[2].trim(),
         });
+        continue;
+      }
+      // Wrapped continuation of the previous possible value's description.
+      if (possibleValues.length > 0) {
+        const last = possibleValues[possibleValues.length - 1];
+        last.description = last.description
+          ? `${last.description} ${trimmed}`
+          : trimmed;
         continue;
       }
       inPossibleValues = false;
@@ -147,6 +160,59 @@ function splitFlags(name) {
 const looksLikeCommand = (line) => /^ {2}\S/.test(line) && !/^ {4}/.test(line);
 const looksLikeOption = (line) => /^ {2,6}-{1,2}\S/.test(line);
 const looksLikeArgument = (line) => /^ {2,6}<[^>]+>/.test(line);
+
+function sectionHeader(help, name) {
+  return new RegExp(`^${name}:`, 'm').test(help);
+}
+
+/**
+ * Fail loudly when the raw help text and the parsed structure disagree.
+ *
+ * A silent regression here would publish an empty reference page, so every
+ * section that the raw help announces must have produced parsed entries.
+ */
+function assertHelpStructure({ help, about, usage, commands, declaredCommands, argumentsList, options }) {
+  if (!sectionHeader(help, 'Usage')) {
+    throw new Error('help output has no "Usage:" section');
+  }
+  if (!usage) {
+    throw new Error('help output has an empty usage line');
+  }
+  if (!about) {
+    throw new Error('help output has an empty about/description');
+  }
+  if ((sectionHeader(help, 'Options') || sectionHeader(help, 'Flags')) && options.length === 0) {
+    throw new Error('help output announces an Options/Flags section but no option was parsed');
+  }
+  if (sectionHeader(help, 'Commands') && commands.length === 0) {
+    throw new Error('help output announces a Commands section but no subcommand was parsed');
+  }
+  if (sectionHeader(help, 'Arguments') && argumentsList.length === 0) {
+    throw new Error('help output announces an Arguments section but no argument was parsed');
+  }
+  const parsedNames = new Set(commands.map((command) => command.name));
+  const missing = declaredCommands.filter((name) => !parsedNames.has(name));
+  if (missing.length > 0) {
+    throw new Error(`help output lists unparsed subcommands: ${missing.join(', ')}`);
+  }
+}
+
+/**
+ * Hidden commands and aliases do not appear in `--help`, so the generated
+ * reference would silently omit them. Require the generator to be extended
+ * before such an attribute is added to the CLI.
+ */
+export function assertNoHiddenOrAliasedCommands(source) {
+  const attributes = source.match(/#\[[^\]]*\]/g) ?? [];
+  const offending = attributes.filter((attribute) => /\b(?:hide|alias)\b/.test(attribute));
+  if (offending.length > 0) {
+    throw new Error(
+      'crates/opendumper-cli/src/cli.rs declares a hidden or aliased command:\n' +
+        `${offending.map((attribute) => `  ${attribute}`).join('\n')}\n` +
+        'The website help generator must be extended to capture hidden commands and aliases first.',
+    );
+  }
+}
 
 /** Parse one `--help` output into its sections. */
 export function parseHelp(help) {
@@ -207,6 +273,20 @@ export function parseHelp(help) {
       default: parsed.default,
       possible_values: parsed.possibleValues,
     };
+  });
+
+  const declaredCommands = sections.commands
+    .filter((line) => looksLikeCommand(line))
+    .map((line) => splitHead(line.trim()).name);
+
+  assertHelpStructure({
+    help,
+    about,
+    usage: sections.usage.map((line) => line.trim()).filter(Boolean).join(' '),
+    commands,
+    declaredCommands,
+    argumentsList,
+    options,
   });
 
   return {

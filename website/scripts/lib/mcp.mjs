@@ -147,9 +147,13 @@ function measureMcpServe(binary) {
   };
 }
 
+export function parseStatusNote(doc) {
+  return doc.match(/^- 状態:\s*(.+)$/m)?.[1]?.trim() ?? null;
+}
+
 export function collectMcpData({ repoRoot, binary, exitContract }) {
   const doc = fs.readFileSync(path.join(repoRoot, 'docs/mcp.md'), 'utf8');
-  const statusNote = doc.match(/^- 状態:\s*(.+)$/m)?.[1]?.trim() ?? null;
+  const statusNote = parseStatusNote(doc);
 
   return {
     schema_version: 1,

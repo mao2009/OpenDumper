@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { buildCli, collectCliData } from './lib/cli.mjs';
+import { assertNoHiddenOrAliasedCommands, buildCli, collectCliData } from './lib/cli.mjs';
 import { readExitCodeContract } from './lib/exit-codes.mjs';
 import { collectMcpData } from './lib/mcp.mjs';
 import { renderCliPage, renderMcpPage } from './lib/render.mjs';
@@ -38,6 +38,8 @@ const COMMAND_KEYS = [
   'help',
 ];
 
+const CLI_SOURCE = path.join(REPO_ROOT, 'crates/opendumper-cli/src/cli.rs');
+
 function readStatusMap() {
   const document = JSON.parse(fs.readFileSync(CLI_STATUS_FILE, 'utf8'));
   if (document.schema_version !== 1) {
@@ -56,7 +58,33 @@ function readStatusMap() {
       throw new Error(`${CLI_STATUS_FILE}: ${commandPath} has no evidence note`);
     }
   }
-  return document.statuses;
+  const knownUnimplemented = document.known_unimplemented ?? [];
+  if (!Array.isArray(knownUnimplemented)) {
+    throw new Error(`${CLI_STATUS_FILE}: "known_unimplemented" must be an array`);
+  }
+  for (const variant of knownUnimplemented) {
+    if (!(variant.command in document.statuses)) {
+      throw new Error(
+        `${CLI_STATUS_FILE}: known_unimplemented references unknown command ${JSON.stringify(variant.command)}`,
+      );
+    }
+    if (typeof variant.option !== 'string' || !variant.option.startsWith('-')) {
+      throw new Error(
+        `${CLI_STATUS_FILE}: known_unimplemented for ${variant.command} has no option name`,
+      );
+    }
+    if (variant.value !== null && typeof variant.value !== 'string') {
+      throw new Error(
+        `${CLI_STATUS_FILE}: known_unimplemented for ${variant.command} ${variant.option} has an invalid value`,
+      );
+    }
+    if (!variant.evidence) {
+      throw new Error(
+        `${CLI_STATUS_FILE}: known_unimplemented for ${variant.command} ${variant.option} has no evidence note`,
+      );
+    }
+  }
+  return { statuses: document.statuses, knownUnimplemented };
 }
 
 function validateCliData(cli) {
@@ -75,6 +103,15 @@ function validateCliData(cli) {
       throw new Error(`duplicate command path: ${key}`);
     }
     seen.add(key);
+    if (!command.about) {
+      throw new Error(`${key}: empty about/description`);
+    }
+    if (!command.usage) {
+      throw new Error(`${key}: empty usage line`);
+    }
+    if (!/^Usage:/m.test(command.help)) {
+      throw new Error(`${key}: raw help has no "Usage:" section`);
+    }
     for (const argument of command.arguments) {
       for (const field of ARGUMENT_KEYS) {
         if (!(field in argument)) {
@@ -109,17 +146,17 @@ function validateStatusCoverage(cli, statuses) {
   }
 }
 
-function generatedContents({ cli, mcp, statuses }) {
+function generatedContents({ cli, mcp, statuses, knownUnimplemented }) {
   return new Map([
     [GENERATED_FILES.cli, `${JSON.stringify(cli, null, 2)}\n`],
     [GENERATED_FILES.mcp, `${JSON.stringify(mcp, null, 2)}\n`],
     [
       GENERATED_FILES.cliPage,
-      renderCliPage({ cli, statuses, locale: 'en' }),
+      renderCliPage({ cli, statuses, knownUnimplemented, locale: 'en' }),
     ],
     [
       GENERATED_FILES.cliPageJa,
-      renderCliPage({ cli, statuses, locale: 'ja' }),
+      renderCliPage({ cli, statuses, knownUnimplemented, locale: 'ja' }),
     ],
     [GENERATED_FILES.mcpPage, renderMcpPage({ mcp, locale: 'en' })],
     [
@@ -131,7 +168,8 @@ function generatedContents({ cli, mcp, statuses }) {
 
 function main() {
   const check = process.argv.includes('--check');
-  const statuses = readStatusMap();
+  assertNoHiddenOrAliasedCommands(fs.readFileSync(CLI_SOURCE, 'utf8'));
+  const { statuses, knownUnimplemented } = readStatusMap();
   const binary = buildCli(REPO_ROOT);
   const exitContract = readExitCodeContract(REPO_ROOT);
 
@@ -146,7 +184,7 @@ function main() {
 
   const mcp = collectMcpData({ repoRoot: REPO_ROOT, binary, exitContract });
 
-  const outputs = generatedContents({ cli, mcp, statuses });
+  const outputs = generatedContents({ cli, mcp, statuses, knownUnimplemented });
   if (check) {
     const changed = [];
     for (const [file, content] of outputs) {

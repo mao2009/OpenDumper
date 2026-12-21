@@ -87,9 +87,9 @@ jobs:
       - name: Generate CLI/MCP references
         working-directory: website
         run: pnpm generate
-      - name: Verify references match the implementation
+      - name: Verify references and status maps
         working-directory: website
-        run: pnpm verify:docs
+        run: pnpm verify:docs && pnpm check:cli-status && pnpm check:mcp-migration
       - name: Generate AI-first artifacts
         working-directory: website
         run: pnpm generate:ai

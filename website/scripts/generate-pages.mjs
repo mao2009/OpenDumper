@@ -21,11 +21,18 @@ function readJson(file) {
 
 const cli = readJson(GENERATED_FILES.cli);
 const mcp = readJson(GENERATED_FILES.mcp);
-const statuses = readJson(CLI_STATUS_FILE).statuses;
+const statusDocument = readJson(CLI_STATUS_FILE);
+const knownUnimplemented = statusDocument.known_unimplemented ?? [];
 
 const outputs = new Map([
-  [GENERATED_FILES.cliPage, renderCliPage({ cli, statuses, locale: 'en' })],
-  [GENERATED_FILES.cliPageJa, renderCliPage({ cli, statuses, locale: 'ja' })],
+  [
+    GENERATED_FILES.cliPage,
+    renderCliPage({ cli, statuses: statusDocument.statuses, knownUnimplemented, locale: 'en' }),
+  ],
+  [
+    GENERATED_FILES.cliPageJa,
+    renderCliPage({ cli, statuses: statusDocument.statuses, knownUnimplemented, locale: 'ja' }),
+  ],
   [GENERATED_FILES.mcpPage, renderMcpPage({ mcp, locale: 'en' })],
   [GENERATED_FILES.mcpPageJa, renderMcpPage({ mcp, locale: 'ja' })],
 ]);

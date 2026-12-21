@@ -1,0 +1,25 @@
+Optical disc dumping, verification and preservation
+
+Usage: opendumper [OPTIONS] <COMMAND>
+
+Commands:
+  doctor    Check the local environment and report limitations
+  drives    List optical drives visible to the operating system
+  inspect   Inspect a drive and its inserted media
+  identify  Identify inserted media without dumping it
+  plan      Show what a dump would do without writing data
+  dump      Read media and write one or more image formats
+  status    Show the status of a job
+  cancel    Request cancellation of a job
+  resume    Resume an interrupted job
+  verify    Verify an existing image
+  compare   Compare two images or dump reports
+  convert   Convert an existing image to another format
+  report    Render a saved job report
+  mcp       MCP server operations
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+      --json     Emit machine-readable JSON instead of human text
+  -h, --help     Print help
+  -V, --version  Print version

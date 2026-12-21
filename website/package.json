@@ -18,6 +18,9 @@
     "generate:ai": "node scripts/generate-ai.mjs",
     "check:ai": "node scripts/check-ai.mjs",
     "verify:docs": "node scripts/generate.mjs --check",
+    "test:scripts": "node --test \"scripts/tests/*.test.mjs\"",
+    "check:cli-status": "node scripts/check-cli-status.mjs",
+    "check:mcp-migration": "node scripts/check-mcp-migration.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:links": "node scripts/check-links.mjs",
     "check:machine": "node scripts/check-machine.mjs"
