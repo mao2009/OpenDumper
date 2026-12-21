@@ -60,7 +60,7 @@ config = json.load(open(os.environ["FAKE_CURL_CONFIG"], encoding="utf-8"))
 log = os.environ.get("FAKE_CURL_LOG")
 if log:
     with open(log, "a", encoding="utf-8") as handle:
-        handle.write(f"{{url}}\n")
+        handle.write(f"{{url}}\t{{json.dumps(args)}}\n")
 
 response = config.get(url, {{"status": 404}})
 status = response.get("status", 404)
@@ -212,7 +212,31 @@ class InstallerTest(unittest.TestCase):
             "asset_name": asset,
         }
 
-    def make_archive(self, version, *, script=None, members=None):
+    def compile_binary(self, version):
+        if shutil.which("cc") is None:
+            self.skipTest("cc is required to build the ELF fixture")
+        source = self.tmp / f"fixture-{version}.c"
+        output = self.tmp / f"fixture-{version}"
+        source.write_text(
+            "#include <stdio.h>\n"
+            "#include <string.h>\n"
+            "int main(int argc, char **argv) {\n"
+            '    if (argc > 1 && strcmp(argv[1], "--version") == 0) { puts("opendumper ' + version + '"); return 0; }\n'
+            '    if (argc > 1 && strcmp(argv[1], "--help") == 0) { puts("usage"); return 0; }\n'
+            "    return 0;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            ["cc", "-O2", "-o", str(output), str(source)],
+            env={**os.environ, "LC_ALL": "C"},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        )
+        return output.read_bytes()
+
+    def make_archive(self, version, *, script=None, binary_bytes=None, members=None):
         top = f"opendumper-{version}-{TARGET_TRIPLE}"
         path = self.tmp / f"archive-{version}-{len(list(self.tmp.glob('archive-*')))}.tar.gz"
         with tarfile.open(path, "w:gz") as archive:
@@ -220,7 +244,12 @@ class InstallerTest(unittest.TestCase):
                 for member in members:
                     archive.addfile(member)
             else:
-                data = (script if script is not None else binary_script(version)).encode()
+                if binary_bytes is not None:
+                    data = binary_bytes
+                elif script is not None:
+                    data = script.encode()
+                else:
+                    data = self.compile_binary(version)
                 info = tarfile.TarInfo(f"{top}/bin/opendumper")
                 info.size = len(data)
                 info.mode = 0o755
@@ -272,18 +301,27 @@ class InstallerTest(unittest.TestCase):
         self.responses.setdefault(urls["tag"], {"status": 404})
         self.responses.setdefault(urls["sums"], {"status": 404})
         self.responses.setdefault(urls["asset"], {"status": 404})
-        return {"version": version, "archive": archive, "sums": sums_file, **urls}
+        return {"version": version, "archive": archive, "sums_file": sums_file, **urls}
 
     def existing_binary(self, version="0.0.9"):
+        # A real ELF executable: the installer only executes a target that
+        # starts with the ELF magic, never an arbitrary script.
+        data = self.compile_binary(version)
         self.install_dir.mkdir(parents=True, exist_ok=True)
-        self.target.write_text(binary_script(version), encoding="utf-8")
+        self.target.write_bytes(data)
         self.target.chmod(0o755)
         return self.target
 
-    def requested_urls(self):
+    def requested_lines(self):
         if not self.log.exists():
             return []
         return self.log.read_text(encoding="utf-8").splitlines()
+
+    def requested_urls(self):
+        return [line.split("\t", 1)[0] for line in self.requested_lines()]
+
+    def requested_args(self):
+        return [json.loads(line.split("\t", 1)[1]) for line in self.requested_lines()]
 
     def assert_target_version(self, version):
         self.assertTrue(self.target.is_file(), f"{self.target} does not exist")
@@ -307,6 +345,17 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("installed at", result.stdout)
         self.assertIn("is not on PATH", result.stderr)
         self.assert_no_temp_left()
+        urls = self.requested_urls()
+        asset = self.release_urls("0.1.0")["asset"]
+        sums = self.release_urls("0.1.0")["sums"]
+        self.assertLess(urls.index(LATEST_URL), urls.index(sums))
+        self.assertLess(urls.index(sums), urls.index(asset))
+        first_args = self.requested_args()[0]
+        self.assertEqual(first_args[0], "-q")
+        self.assertIn("--proto", first_args)
+        self.assertIn("=https", first_args)
+        self.assertIn("--proto-redir", first_args)
+        self.assertNotIn("--insecure", first_args)
 
     def test_installs_pinned_version(self):
         self.setup_release(version="0.1.0")
@@ -490,6 +539,30 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 5, result.stderr)
         self.assertIn("exactly one entry", result.stderr)
 
+    def test_duplicate_checksum_entries_are_rejected(self):
+        release = self.setup_release()
+        text = release["sums_file"].read_text(encoding="utf-8")
+        release["sums_file"].write_text(text + text, encoding="utf-8")
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 5, result.stderr)
+        self.assertIn("exactly one entry", result.stderr)
+
+    def test_uppercase_checksum_digest_is_rejected(self):
+        release = self.setup_release()
+        digest, name = release["sums_file"].read_text(encoding="utf-8").split()
+        release["sums_file"].write_text(f"{digest.upper()}  {name}\n", encoding="utf-8")
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 5, result.stderr)
+        self.assertIn("lowercase hexadecimal", result.stderr)
+
+    def test_short_checksum_digest_is_rejected(self):
+        release = self.setup_release()
+        _digest, name = release["sums_file"].read_text(encoding="utf-8").split()
+        release["sums_file"].write_text(f"abc123  {name}\n", encoding="utf-8")
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 5, result.stderr)
+        self.assertIn("64-character", result.stderr)
+
     def test_checksum_mismatch_keeps_the_existing_binary(self):
         self.existing_binary("0.0.9")
         before = self.target.read_bytes()
@@ -541,6 +614,10 @@ class InstallerTest(unittest.TestCase):
         result = self.run_installer(env={"OPENDUMPER_INSTALL_DIR": "relative/bin"})
         self.assertEqual(result.returncode, 2, result.stderr)
 
+    def test_install_dir_with_newline_is_rejected(self):
+        result = self.run_installer(env={"OPENDUMPER_INSTALL_DIR": f"{self.tmp}/a\nb"})
+        self.assertEqual(result.returncode, 2, result.stderr)
+
     def test_install_dir_with_parent_component_is_rejected(self):
         result = self.run_installer(env={"OPENDUMPER_INSTALL_DIR": str(self.tmp / "a" / ".." / "b")})
         self.assertEqual(result.returncode, 2, result.stderr)
@@ -557,7 +634,10 @@ class InstallerTest(unittest.TestCase):
 
     def test_existing_unknown_file_is_not_overwritten(self):
         self.install_dir.mkdir(parents=True)
-        self.target.write_text("#!/bin/sh\necho something-else\n", encoding="utf-8")
+        marker = self.tmp / "existing-was-executed"
+        self.target.write_text(
+            f"#!/bin/sh\ntouch '{marker}'\necho something-else\n", encoding="utf-8"
+        )
         self.target.chmod(0o755)
         before = self.target.read_bytes()
         self.setup_release()
@@ -565,6 +645,27 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertIn("refusing to overwrite", result.stderr)
         self.assertEqual(self.target.read_bytes(), before)
+        self.assertFalse(marker.exists(), "an unrecognised existing file must not be executed")
+
+    def test_dry_run_does_not_execute_an_unknown_existing_file(self):
+        self.install_dir.mkdir(parents=True)
+        marker = self.tmp / "existing-was-executed-in-dry-run"
+        self.target.write_text(
+            f"#!/bin/sh\ntouch '{marker}'\necho something-else\n", encoding="utf-8"
+        )
+        self.target.chmod(0o755)
+        self.setup_release()
+        result = self.run_installer(env={"OPENDUMPER_DRY_RUN": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(marker.exists(), "dry run must not execute the existing target")
+
+    def test_non_regular_target_is_refused_without_a_force_hint(self):
+        (self.install_dir / "opendumper").mkdir(parents=True)
+        self.setup_release()
+        result = self.run_installer(env={"OPENDUMPER_FORCE": "1"})
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertIn("not a regular file", result.stderr)
+        self.assertNotIn("OPENDUMPER_FORCE=1", result.stderr)
 
     def test_symlink_target_is_refused_even_with_force(self):
         self.install_dir.mkdir(parents=True)

@@ -46,6 +46,7 @@ TARGET=x86_64-unknown-linux-gnu
 
 TMP_DIR=
 STAGED=
+BACKUP=
 HTTP_CODE=000
 EFFECTIVE_URL=
 BOOL_RESULT=
@@ -55,6 +56,10 @@ cleanup() {
     if [ -n "$STAGED" ]; then
         rm -f -- "$STAGED" 2>/dev/null || true
         STAGED=
+    fi
+    if [ -n "$BACKUP" ]; then
+        rm -f -- "$BACKUP" 2>/dev/null || true
+        BACKUP=
     fi
     if [ -n "$TMP_DIR" ]; then
         rm -rf -- "$TMP_DIR" 2>/dev/null || true
@@ -147,10 +152,14 @@ detect_platform() {
 }
 
 detect_tools() {
-    for _tool in curl tar mktemp awk sed grep uname; do
+    for _tool in curl tar mktemp awk sed grep uname find od; do
         command -v "$_tool" >/dev/null 2>&1 ||
             die 1 "required tool '$_tool' was not found on PATH"
     done
+    TIMEOUT_CMD=
+    if command -v timeout >/dev/null 2>&1; then
+        TIMEOUT_CMD=timeout
+    fi
     if command -v sha256sum >/dev/null 2>&1; then
         SHA256_KIND=sha256sum
     elif command -v shasum >/dev/null 2>&1; then
@@ -234,6 +243,10 @@ read_install_dir_from_env() {
     case $_dir in
         /*) ;;
         *) die 2 "OPENDUMPER_INSTALL_DIR must be an absolute path (got '$_dir')" ;;
+    esac
+    case $_dir in
+        *'
+'*) die 2 "OPENDUMPER_INSTALL_DIR must not contain control characters" ;;
     esac
     if printf '%s' "$_dir" | grep -q '[[:cntrl:]]'; then
         die 2 "OPENDUMPER_INSTALL_DIR must not contain control characters"
@@ -403,14 +416,31 @@ validate_archive() {
     SOURCE_BINARY=$_src
 }
 
+is_elf() { # file
+    [ -r "$1" ] || return 1
+    _magic=$(od -An -tx1 -N4 "$1" 2>/dev/null | tr -d ' \n')
+    [ "$_magic" = 7f454c46 ]
+}
+
 check_existing_target() {
     if [ -L "$TARGET_PATH" ]; then
         die 7 "'$TARGET_PATH' is a symbolic link; refusing to replace it"
     fi
     if [ -e "$TARGET_PATH" ]; then
         [ -f "$TARGET_PATH" ] ||
-            die 7 "'$TARGET_PATH' exists and is not a regular file; set OPENDUMPER_FORCE=1 to replace it"
-        _existing=$("$TARGET_PATH" --version 2>/dev/null | head -n 1 || true)
+            die 7 "'$TARGET_PATH' exists and is not a regular file; refusing to replace it"
+        if [ "$DRY_RUN" = true ]; then
+            info "dry run: '$TARGET_PATH' already exists; its version was not checked"
+            return
+        fi
+        _existing=
+        if is_elf "$TARGET_PATH"; then
+            if [ -n "$TIMEOUT_CMD" ]; then
+                _existing=$($TIMEOUT_CMD 10 "$TARGET_PATH" --version 2>/dev/null | head -n 1 || true)
+            else
+                _existing=$("$TARGET_PATH" --version 2>/dev/null | head -n 1 || true)
+            fi
+        fi
         _recognised=false
         _existing_version=
         if printf '%s\n' "$_existing" | grep -Eq "^$PROGRAM [0-9]+\\.[0-9]+\\.[0-9]+$"; then
@@ -449,25 +479,39 @@ install_binary() {
     "$STAGED" --help >/dev/null 2>&1 ||
         die 9 "the staged binary failed '--help'"
 
+    if [ -e "$TARGET_PATH" ]; then
+        BACKUP=$(mktemp "$INSTALL_DIR/.$PROGRAM.backup.XXXXXX") ||
+            die 7 "could not create a backup file in '$INSTALL_DIR'"
+        ln -f -- "$TARGET_PATH" "$BACKUP" ||
+            die 7 "could not back up the existing binary"
+    fi
+
     mv -f -- "$STAGED" "$TARGET_PATH" ||
         die 7 "could not replace '$TARGET_PATH'"
     STAGED=
 
-    _installed=$("$TARGET_PATH" --version 2>&1) ||
-        die 9 "the installed binary could not run: $_installed"
-    [ "$_installed" = "$PROGRAM $VERSION" ] ||
-        die 9 "the installed binary reports '$_installed', expected '$PROGRAM $VERSION'"
+    _installed=$("$TARGET_PATH" --version 2>&1) || _installed=
+    if [ "$_installed" != "$PROGRAM $VERSION" ]; then
+        if [ -n "$BACKUP" ]; then
+            mv -f -- "$BACKUP" "$TARGET_PATH" || true
+            BACKUP=
+            die 9 "post-install verification failed ('$_installed'); the previous binary was restored"
+        fi
+        rm -f -- "$TARGET_PATH" || true
+        die 9 "post-install verification failed ('$_installed'); the new binary was removed"
+    fi
+    if [ -n "$BACKUP" ]; then
+        rm -f -- "$BACKUP"
+        BACKUP=
+    fi
 }
 
 check_path() {
-    case :${PATH:-}: in
-        *":$INSTALL_DIR:"*) ;;
-        *)
-            warn "$INSTALL_DIR is not on PATH"
-            warn "add it yourself, for example: export PATH=\"$INSTALL_DIR:\$PATH\""
-            return
-            ;;
-    esac
+    if printf '%s\n' "${PATH:-}" | awk -v want="$INSTALL_DIR" 'BEGIN { RS = ":" } $0 == want { found = 1 } END { exit !found }'; then
+        return
+    fi
+    warn "$INSTALL_DIR is not on PATH"
+    warn "add it yourself, for example: export PATH=\"$INSTALL_DIR:\$PATH\""
 }
 
 dependency_hint() {

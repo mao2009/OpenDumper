@@ -22,7 +22,7 @@ import { REPO_ROOT } from './lib/paths.mjs';
 export const DEFAULT_BASE = SITE_URL;
 export const USER_AGENT = 'OpenDumper-docs-check/1.0';
 
-// The twelve documentation pages of each locale, from the sidebar order.
+// The thirteen documentation pages of each locale, from the sidebar order.
 export const PAGE_SLUGS = [
   '',
   'download',

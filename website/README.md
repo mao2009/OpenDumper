@@ -244,7 +244,7 @@ requires JavaScript:
 | Artifact | Purpose |
 | --- | --- |
 | `public/llms.txt` | Concise, link-rich index following <https://llmstxt.org/> |
-| `public/llms-full.txt` | All twelve English documentation pages in one Markdown file |
+| `public/llms-full.txt` | All thirteen English documentation pages in one Markdown file |
 | `public/install.sh` | Copy of the repository `install.sh` |
 | `public/machine/cli.json` | Copy of the generated `src/data/cli.json` |
 | `public/machine/mcp.json` | Copy of the generated `src/data/mcp.json` |
