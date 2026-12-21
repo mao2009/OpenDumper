@@ -1,0 +1,151 @@
+/*
+ * OpenDumper website design baseline.
+ *
+ * Goals: an open-source developer-tool feel with a subtle retro optical-media
+ * identity (disc and track motif), readable light and dark themes, visible
+ * focus states and no decorative motion.
+ */
+
+:root {
+  --sl-font:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, 'Noto Sans', 'Noto Sans JP', sans-serif;
+  --sl-font-mono:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
+    monospace;
+
+  /* Teal accent: optical media tint without looking like a vendor brand. */
+  --sl-color-accent-low: #ccfbf1;
+  --sl-color-accent: #0f766e;
+  --sl-color-accent-high: #115e59;
+  --sl-color-text-accent: #0f766e;
+
+  --sl-color-bg-nav: #f7faf9;
+  --sl-color-bg-sidebar: #f7faf9;
+
+  /* Disc motif tokens. */
+  --od-disc-opacity: 0.3;
+  --od-disc-ring: rgba(15, 118, 110, 0.5);
+  --od-focus: #0f766e;
+}
+
+:root[data-theme='dark'] {
+  --sl-color-accent-low: #134e4a;
+  --sl-color-accent: #2dd4bf;
+  --sl-color-accent-high: #5eead4;
+  --sl-color-text-accent: #5eead4;
+
+  --sl-color-bg-nav: #0b1211;
+  --sl-color-bg-sidebar: #0b1211;
+
+  --od-disc-opacity: 0.38;
+  --od-disc-ring: rgba(94, 234, 212, 0.55);
+  --od-focus: #5eead4;
+}
+
+/* A small disc glyph next to the site title, drawn with gradients only. */
+.site-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.site-title::before {
+  content: '';
+  flex: none;
+  inline-size: 1.2rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    transparent 0 13%,
+    currentColor 14% 21%,
+    transparent 22% 36%,
+    var(--od-disc-ring) 37% 44%,
+    transparent 45% 62%,
+    currentColor 63% 66%,
+    transparent 67% 100%
+  );
+  opacity: 0.9;
+}
+
+/*
+ * Iridescent disc on the home hero. Decorative only: it is hidden on narrow
+ * screens and never intercepts pointer events.
+ */
+.hero {
+  position: relative;
+  isolation: isolate;
+}
+
+.hero::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block-start: -1.5rem;
+  inset-inline-end: -2rem;
+  inline-size: min(20rem, 45vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 210deg,
+    rgba(45, 212, 191, 0.55),
+    rgba(96, 165, 250, 0.4),
+    rgba(244, 114, 182, 0.4),
+    rgba(250, 204, 21, 0.35),
+    rgba(74, 222, 128, 0.4),
+    rgba(45, 212, 191, 0.55)
+  );
+  -webkit-mask: radial-gradient(
+    circle,
+    transparent 0 17%,
+    #000 17.5% 23%,
+    transparent 23.5% 37%,
+    #000 37.5% 41%,
+    transparent 41.5% 55%,
+    #000 55.5% 58%,
+    transparent 58.5% 100%
+  );
+  mask: radial-gradient(
+    circle,
+    transparent 0 17%,
+    #000 17.5% 23%,
+    transparent 23.5% 37%,
+    #000 37.5% 41%,
+    transparent 41.5% 55%,
+    #000 55.5% 58%,
+    transparent 58.5% 100%
+  );
+  opacity: var(--od-disc-opacity);
+  pointer-events: none;
+}
+
+@media (max-width: 50rem) {
+  .hero::after {
+    display: none;
+  }
+}
+
+/* Visible, high-contrast keyboard focus in both themes. */
+:where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--od-focus);
+  outline-offset: 2px;
+  border-radius: 0.15rem;
+}
+
+::selection {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-text);
+}
+
+/* Respect the user's motion preference; no decorative animation is added. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
