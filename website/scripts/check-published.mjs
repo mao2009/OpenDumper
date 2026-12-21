@@ -122,7 +122,9 @@ export function requestPaths() {
     kind: 'missing',
     label: '/this-page-does-not-exist-check/',
   });
-  entries.push({ path: '404.html', kind: 'missing', label: '/404.html' });
+  // GitHub Pages serves the custom 404 page as a normal 200 response when it
+  // is requested directly, so /404.html is verified like any other HTML page.
+  entries.push({ path: '404.html', kind: 'html', label: '/404.html' });
   return entries;
 }
 
