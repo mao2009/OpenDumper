@@ -1,0 +1,88 @@
+name: Website
+
+# PR-time verification for the website (Issue #49). This workflow never
+# deploys: it only checks, generates and builds, and uploads the result as a
+# short-lived artifact. Deployment lives in pages.yml, which runs on main only.
+
+on:
+  pull_request:
+    paths:
+      - website/**
+      - crates/opendumper-cli/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/website.yml
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - crates/opendumper-cli/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/website.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  website:
+    name: Website (check, generate, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: website/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Install website dependencies
+        working-directory: website
+        run: pnpm install --frozen-lockfile
+      - name: Astro check
+        working-directory: website
+        run: pnpm exec astro check
+      - name: Generate CLI/MCP references
+        working-directory: website
+        run: pnpm generate
+      - name: Verify references match the implementation
+        working-directory: website
+        run: pnpm verify:docs
+      - name: Generate AI-first artifacts
+        working-directory: website
+        run: pnpm generate:ai
+      - name: Fail on stale generated files
+        run: git diff --exit-code -- website
+      - name: Build site
+        working-directory: website
+        run: pnpm build
+      - name: Check links
+        working-directory: website
+        run: pnpm check:links
+      - name: Check English/Japanese parity
+        working-directory: website
+        run: pnpm check:i18n
+      - name: Check machine-readable data
+        working-directory: website
+        run: pnpm check:machine
+      - name: Check AI-first artifacts
+        working-directory: website
+        run: pnpm check:ai
+      - name: Upload built site
+        uses: actions/upload-artifact@v4
+        with:
+          name: website-dist
+          path: website/dist
+          retention-days: 7

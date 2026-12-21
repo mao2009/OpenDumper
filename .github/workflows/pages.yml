@@ -1,0 +1,95 @@
+name: Deploy website (GitHub Pages)
+
+# Deploys the built website to GitHub Pages after an Owner-approved merge to
+# main (Issue #49). It never runs for pull requests or pull_request_target.
+# The build job reuses the same verification chain as website.yml, so a failed
+# build prevents deploy and the currently published site stays in place.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - crates/opendumper-cli/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build website
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: website/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Install website dependencies
+        working-directory: website
+        run: pnpm install --frozen-lockfile
+      - name: Astro check
+        working-directory: website
+        run: pnpm exec astro check
+      - name: Generate CLI/MCP references
+        working-directory: website
+        run: pnpm generate
+      - name: Verify references match the implementation
+        working-directory: website
+        run: pnpm verify:docs
+      - name: Generate AI-first artifacts
+        working-directory: website
+        run: pnpm generate:ai
+      - name: Fail on stale generated files
+        run: git diff --exit-code -- website
+      - name: Build site
+        working-directory: website
+        run: pnpm build
+      - name: Check links
+        working-directory: website
+        run: pnpm check:links
+      - name: Check English/Japanese parity
+        working-directory: website
+        run: pnpm check:i18n
+      - name: Check machine-readable data
+        working-directory: website
+        run: pnpm check:machine
+      - name: Check AI-first artifacts
+        working-directory: website
+        run: pnpm check:ai
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
