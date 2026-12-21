@@ -75,3 +75,37 @@ used instead. Japanese pages remain under `src/content/docs/ja/`.
 - No analytics, trackers, external fonts or third-party logo assets are used.
 - Search uses Starlight's built-in Pagefind integration.
 - Deployment configuration is outside this directory and is added separately.
+
+## Generated references
+
+The CLI and MCP reference pages and their data files are generated from the
+implementation and the design documents:
+
+| Generated file | Source |
+| --- | --- |
+| `src/data/cli.json` | `target/debug/opendumper --help` for the root command and every subcommand |
+| `src/data/mcp.json` | `docs/mcp.md` (design proposals only) |
+| `src/content/docs/cli-reference.md`, `src/content/docs/mcp-reference.md` | the JSON files above |
+| `src/content/docs/ja/cli-reference.md`, `src/content/docs/ja/mcp-reference.md` | the JSON files above |
+
+`src/data/cli-status.json` is curated by hand from `docs/cli.md` and
+`README.md`. The generator fails when a command captured from `--help` has no
+status entry, so a new command cannot silently disappear.
+
+Generation builds the Rust CLI, so it needs the Rust toolchain:
+
+```sh
+pnpm generate      # rebuild the CLI and regenerate the files
+pnpm verify:docs   # regenerate and fail on any diff (CI drift check)
+```
+
+`pnpm generate` is deterministic: running it twice produces no diff.
+`pnpm build` does not need Rust; it uses the checked-in generated files.
+
+Additional checks:
+
+```sh
+pnpm check:i18n     # English/Japanese page parity and frontmatter
+pnpm check:links    # internal links/assets in dist/ (run after pnpm build)
+pnpm check:machine  # JSON shape, required keys, no local paths or secrets
+```

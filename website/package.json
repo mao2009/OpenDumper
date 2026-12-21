@@ -10,7 +10,12 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "astro check"
+    "check": "astro check",
+    "generate": "node scripts/generate.mjs",
+    "verify:docs": "node scripts/generate.mjs --check",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "check:links": "node scripts/check-links.mjs",
+    "check:machine": "node scripts/check-machine.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.3",
