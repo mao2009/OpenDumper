@@ -22,13 +22,16 @@ pnpm install
 ```sh
 pnpm install    # install dependencies
 pnpm dev        # development server at http://localhost:4321/OpenDumper/
-pnpm check      # TypeScript and Astro diagnostics (astro check)
-pnpm build      # static build into dist/
+pnpm check      # generate reference pages, then TypeScript/Astro diagnostics
+pnpm build      # generate build outputs, then static build into dist/
 pnpm preview    # serve the built site locally
 ```
 
-`pnpm build` writes the site to `dist/`. Because `astro.config.mjs` sets
-`base: '/OpenDumper'`, local URLs and generated asset URLs include that prefix.
+`pnpm build` runs its `prebuild` step (`generate:pages` then `generate:ai`)
+before `astro build`, so it works from a clean checkout with no generated files
+present. It needs Node.js and pnpm only, not the Rust toolchain. Because
+`astro.config.mjs` sets `base: '/OpenDumper'`, local URLs and generated asset
+URLs include that prefix.
 
 ## Structure
 
@@ -78,29 +81,43 @@ used instead. Japanese pages remain under `src/content/docs/ja/`.
 
 ## Generated references
 
-The CLI and MCP reference pages and their data files are generated from the
-implementation and the design documents:
+Some files are tracked sources and some are generated build outputs. The
+tracked files are the inputs to generation and are reviewed in pull requests:
 
-| Generated file | Source |
+| Tracked file | Source |
 | --- | --- |
 | `src/data/cli.json` | `target/debug/opendumper --help` for the root command and every subcommand |
 | `src/data/mcp.json` | `docs/mcp.md` (design proposals only) |
-| `src/content/docs/cli-reference.md`, `src/content/docs/mcp-reference.md` | the JSON files above |
-| `src/content/docs/ja/cli-reference.md`, `src/content/docs/ja/mcp-reference.md` | the JSON files above |
+| `src/data/cli-status.json` | curated by hand from `docs/cli.md` and `README.md` |
+| `src/data/releases.json` | curated release metadata |
+| `src/content/docs/**` | hand-written pages (everything except the four reference pages) |
+| `scripts/**` | the generators and checks |
+
+The following are build outputs. They are listed in `.gitignore` and are never
+committed:
+
+| Generated output | Produced by |
+| --- | --- |
+| `src/content/docs/cli-reference.md`, `src/content/docs/mcp-reference.md` | `pnpm generate:pages` |
+| `src/content/docs/ja/cli-reference.md`, `src/content/docs/ja/mcp-reference.md` | `pnpm generate:pages` |
+| `public/llms.txt`, `public/llms-full.txt`, `public/machine/*.json` | `pnpm generate:ai` |
 
 `src/data/cli-status.json` is curated by hand from `docs/cli.md` and
 `README.md`. The generator fails when a command captured from `--help` has no
 status entry, so a new command cannot silently disappear.
 
-Generation builds the Rust CLI, so it needs the Rust toolchain:
+Regeneration commands:
 
 ```sh
-pnpm generate      # rebuild the CLI and regenerate the files
+pnpm generate      # rebuild the Rust CLI and refresh src/data JSON + pages (needs Rust)
+pnpm generate:pages # render the 4 reference pages from checked-in JSON (no Rust)
+pnpm generate:ai   # write llms.txt, llms-full.txt and public/machine/*.json
 pnpm verify:docs   # regenerate and fail on any diff (CI drift check)
 ```
 
-`pnpm generate` is deterministic: running it twice produces no diff.
-`pnpm build` does not need Rust; it uses the checked-in generated files.
+`pnpm generate` is deterministic: running it twice produces no diff. The
+checked-in JSON is the contract between the Rust-dependent and Rust-free steps,
+so `pnpm build` and `pnpm check` work without the Rust toolchain.
 
 Additional checks:
 
@@ -109,6 +126,10 @@ pnpm check:i18n     # English/Japanese page parity and frontmatter
 pnpm check:links    # internal links/assets in dist/ (run after pnpm build)
 pnpm check:machine  # JSON shape, required keys, no local paths or secrets
 ```
+
+The page-based checks read the generated reference pages and AI artifacts.
+From a clean checkout run `pnpm generate:pages && pnpm generate:ai` (or
+`pnpm build`) first.
 
 ## AI-first documentation
 
@@ -119,6 +140,9 @@ requires JavaScript:
 | --- | --- |
 | `public/llms.txt` | Concise, link-rich index following <https://llmstxt.org/> |
 | `public/llms-full.txt` | All twelve English documentation pages in one Markdown file |
+
+The two `llms` files and `public/machine/` are generated build outputs (see
+above); run `pnpm generate:ai` after changing any page or `src/data` JSON.
 | `public/machine/cli.json` | Copy of the generated `src/data/cli.json` |
 | `public/machine/mcp.json` | Copy of the generated `src/data/mcp.json` |
 | `public/machine/version.json` | Version, release date, URLs, platform and status summary |

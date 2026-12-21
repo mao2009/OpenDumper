@@ -9,9 +9,11 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "prebuild": "pnpm generate:pages && pnpm generate:ai",
     "preview": "astro preview",
-    "check": "astro check",
+    "check": "pnpm generate:pages && astro check",
     "generate": "node scripts/generate.mjs",
+    "generate:pages": "node scripts/generate-pages.mjs",
     "generate:ai": "node scripts/generate-ai.mjs",
     "check:ai": "node scripts/check-ai.mjs",
     "verify:docs": "node scripts/generate.mjs --check",
