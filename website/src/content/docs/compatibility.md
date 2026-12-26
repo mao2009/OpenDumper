@@ -65,6 +65,14 @@ The current cdrdao path reaches **`READ_COMPLETE`**, not `VERIFIED`.
 | MCP server, GUI | Not implemented / not decided. |
 | SCSI replay | Not implemented (Owner-approved deferral). |
 
+## Platform support
+
+The current official support is **Linux x86_64 with glibc**; the installer also supports only that
+platform. Linux First does not mean Linux only: Linux ARM64, Linux musl, Windows WSL2, native
+Windows and macOS are design goals in the backlog, not supported or verified platforms. No
+timeline is promised, and WSL2 drive access would be evaluated separately from file
+conversion/analysis. See the repository's `docs/platform-support.md` for the policy.
+
 ## What is verified in v0.1.0
 
 - Basic dump, platform identification and emulator acceptance for PCE Mixed Mode and

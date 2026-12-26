@@ -41,6 +41,11 @@ export default defineConfig({
           translations: { ja: 'ダウンロード' },
         },
         {
+          label: 'Install',
+          slug: 'install',
+          translations: { ja: 'インストール' },
+        },
+        {
           label: 'Getting Started',
           slug: 'getting-started',
           translations: { ja: 'はじめに' },

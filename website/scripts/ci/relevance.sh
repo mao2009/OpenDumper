@@ -22,6 +22,8 @@ RELEVANT_PATHS=(
   'website/*'
   'crates/*'
   'docs/*'
+  'install.sh'
+  'tools/installer/*'
   'Cargo.toml'
   'Cargo.lock'
   'rust-toolchain.toml'

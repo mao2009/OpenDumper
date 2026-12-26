@@ -49,6 +49,25 @@ jobs:
           cargo +1.88 check --workspace --locked
           cargo +1.88 test --workspace --locked
 
+  installer:
+    name: Installer (ShellCheck, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+      - name: Syntax and ShellCheck
+        run: |
+          sh -n install.sh
+          shellcheck -s sh install.sh
+      - name: Installer tests (offline)
+        run: python3 -m unittest discover -s tools/installer/tests -p 'test_*.py' -v
+
   deny:
     name: cargo deny (licenses, bans, sources)
     runs-on: ubuntu-24.04

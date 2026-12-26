@@ -27,6 +27,19 @@ cannot load it. Other Linux distributions are not verified; development and
 verification were done on Zorin OS 18.2 x86_64.
 :::
 
+## One-command install
+
+The installer selects the latest stable release for your platform, verifies its
+SHA-256 checksum and installs to `$HOME/.local/bin` without `sudo`:
+
+```sh
+curl -fsSL https://mao2009.github.io/OpenDumper/install.sh | sh
+```
+
+See [Install](/OpenDumper/install/) for version pinning, updates, uninstall,
+dependencies and troubleshooting. The manual procedure below remains the
+verified procedure from the v0.1.0 release notes.
+
 ## Install the prebuilt binary
 
 The procedure below is the verified install procedure from the v0.1.0 release notes.

@@ -67,9 +67,16 @@ cargo run -- doctor
 cargo run -- drives
 ```
 
-To install for the current user without root, follow the verified procedure in
-[`docs/release.md`](docs/release.md) §9. It checks the staged binary before
-replacing an existing installation.
+Install the latest stable release for the current user without root:
+
+```sh
+curl -fsSL https://mao2009.github.io/OpenDumper/install.sh | sh
+```
+
+Options (`OPENDUMPER_VERSION`, `OPENDUMPER_INSTALL_DIR`, dry run, force), exit
+codes and the security model are documented in
+[`docs/installation.md`](docs/installation.md). The manual verified procedure
+remains in [`docs/release.md`](docs/release.md) §9.
 
 `dump` needs cdrdao on `PATH`; `--format bin-cue` also needs `toc2cue`. The
 prebuilt x86_64 binary requires glibc 2.39 or newer (see the release notes).
@@ -91,6 +98,8 @@ The CLI supports `--json` for machine-readable output. Image-format selection
 - [Testing strategy](docs/testing.md)
 - [Quality gates](docs/quality-gates.md)
 - [Distribution](docs/distribution.md)
+- [Installation](docs/installation.md)
+- [Platform support policy](docs/platform-support.md)
 - [Release procedure](docs/release.md)
 - [v0.1.0 release notes](docs/release-notes-v0.1.0.md)
 - [Open questions and Owner decisions](docs/open-questions.md)

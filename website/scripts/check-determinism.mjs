@@ -21,14 +21,15 @@ import { GENERATED_FILES, WEBSITE_DIR } from './lib/paths.mjs';
 const PUBLIC_DIR = path.join(WEBSITE_DIR, 'public');
 const MACHINE_DIR = path.join(PUBLIC_DIR, 'machine');
 
-// The 4 reference Markdown pages, the two llms files and the 4 machine JSON
-// documents. Every file is hashed individually.
+// The 4 reference Markdown pages, the two llms files, install.sh and the 4
+// machine JSON documents. Every file is hashed individually.
 export const GENERATED_OUTPUTS = [
   GENERATED_FILES.cliPage,
   GENERATED_FILES.cliPageJa,
   GENERATED_FILES.mcpPage,
   GENERATED_FILES.mcpPageJa,
   path.join(PUBLIC_DIR, 'llms.txt'),
+  path.join(PUBLIC_DIR, 'install.sh'),
   path.join(PUBLIC_DIR, 'llms-full.txt'),
   path.join(MACHINE_DIR, 'cli.json'),
   path.join(MACHINE_DIR, 'mcp.json'),

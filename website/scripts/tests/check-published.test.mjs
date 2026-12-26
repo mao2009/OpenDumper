@@ -26,10 +26,10 @@ test('normalizeBase keeps the path and adds a trailing slash', () => {
   assert.throws(() => normalizeBase('ftp://example.com/'), /http\(s\)/);
 });
 
-test('request list covers 12 English and 12 Japanese pages plus the artifacts', () => {
+test('request list covers 13 English and 13 Japanese pages plus the artifacts', () => {
   const entries = requestPaths();
-  assert.equal(PAGE_SLUGS.length, 12);
-  assert.equal(entries.filter((entry) => entry.kind === 'html').length, 25);
+  assert.equal(PAGE_SLUGS.length, 13);
+  assert.equal(entries.filter((entry) => entry.kind === 'html').length, 27);
   assert.ok(entries.some((entry) => entry.label === '/'));
   assert.ok(entries.some((entry) => entry.label === '/ja/'));
   for (const name of ['cli', 'mcp', 'version', 'releases']) {
@@ -104,6 +104,9 @@ test('content types are matched per artifact kind', () => {
   assert.equal(contentTypeMatches('text', 'text/plain; charset=utf-8'), true);
   assert.equal(contentTypeMatches('json', 'application/json'), true);
   assert.equal(contentTypeMatches('xml', 'application/xml'), true);
+  assert.equal(contentTypeMatches('script', 'application/x-sh'), true);
+  assert.equal(contentTypeMatches('script', 'text/plain; charset=utf-8'), true);
+  assert.equal(contentTypeMatches('script', 'text/html; charset=utf-8'), false);
   assert.equal(contentTypeMatches('html', 'application/json'), false);
   assert.equal(contentTypeMatches('json', 'text/html'), false);
 });
