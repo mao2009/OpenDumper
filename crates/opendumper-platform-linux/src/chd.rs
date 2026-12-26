@@ -184,6 +184,22 @@ fn canonical_file(path: &Path, label: &str) -> Result<PathBuf, OpenDumperError> 
     Ok(canonical)
 }
 
+fn canonical_file_within(
+    path: &Path,
+    allowed_root: &Path,
+    label: &str,
+) -> Result<PathBuf, OpenDumperError> {
+    let canonical = canonical_file(path, label)?;
+    let root = fs::canonicalize(allowed_root).map_err(OpenDumperError::from)?;
+    if !canonical.starts_with(&root) {
+        return Err(OpenDumperError::new(
+            ErrorCode::InvalidArgument,
+            format!("{label} escapes the source directory: {}", path.display()),
+        ));
+    }
+    Ok(canonical)
+}
+
 fn resolve_source_input(path: &Path) -> Result<(SourceImageKind, PathBuf), OpenDumperError> {
     let kind = detect_source_kind(path)?;
     let file = if path.is_dir() {
@@ -561,7 +577,7 @@ fn link_referenced_bins(
     // referenced by the generated CUE (toc2cue usually preserves the basename).
     for name in &bin_names {
         let src = safe_join(toc_dir, name)?;
-        let src = canonical_file(&src, "referenced BIN")?;
+        let src = canonical_file_within(&src, toc_dir, "referenced BIN")?;
         // Place at work_dir/<basename> and also at any cue-referenced name if different.
         let base_name = Path::new(name).file_name().ok_or_else(|| {
             OpenDumperError::new(ErrorCode::InvalidArgument, "BIN name has no basename")
@@ -591,7 +607,7 @@ fn link_referenced_bins(
         // Try to find it next to the original TOC.
         let src = safe_join(toc_dir, name)?;
         if src.exists() {
-            let src = canonical_file(&src, "referenced BIN")?;
+            let src = canonical_file_within(&src, toc_dir, "referenced BIN")?;
             link_or_copy(&src, &dst)?;
         } else {
             // Try basename match from TOC bin names.
@@ -604,7 +620,7 @@ fn link_referenced_bins(
                     .unwrap_or("");
                 if bin_base == base {
                     let src = safe_join(toc_dir, bin_name)?;
-                    let src = canonical_file(&src, "referenced BIN")?;
+                    let src = canonical_file_within(&src, toc_dir, "referenced BIN")?;
                     link_or_copy(&src, &dst)?;
                     found = true;
                     break;
@@ -666,7 +682,7 @@ fn prepare_cue_in_workdir(
             ));
         }
         let src = safe_join(cue_dir, name)?;
-        let src = canonical_file(&src, "referenced BIN")?;
+        let src = canonical_file_within(&src, cue_dir, "referenced BIN")?;
         let dst = work_dir.join(rel);
         if !dst.exists() {
             link_or_copy(&src, &dst)?;
@@ -1049,6 +1065,72 @@ mod tests {
             err.code(),
             ErrorCode::Io | ErrorCode::InvalidArgument
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_intermediate_symlink_escape_and_accepts_nested_relative() {
+        use std::os::unix::fs::symlink;
+
+        let scratch = Scratch::new("symlink-escape");
+        let inside = scratch.path().join("inside");
+        let outside = scratch.path().join("outside");
+        let nested = inside.join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let mut data = Vec::new();
+        for i in 0..150u32 {
+            let mut sector = vec![0_u8; 2352];
+            sector[0] = 0x00;
+            for b in &mut sector[1..11] {
+                *b = 0xff;
+            }
+            sector[11] = 0x00;
+            sector[15] = 0x01;
+            let lba = i + 150;
+            let m =
+                u8::try_from(lba / (75 * 60)).expect("synthetic LBA minutes must fit in BCD byte");
+            let sec = u8::try_from((lba / 75) % 60).expect("seconds must fit in u8");
+            let fr = u8::try_from(lba % 75).expect("frames must fit in u8");
+            sector[12] = ((m / 10) << 4) | (m % 10);
+            sector[13] = ((sec / 10) << 4) | (sec % 10);
+            sector[14] = ((fr / 10) << 4) | (fr % 10);
+            data.extend_from_slice(&sector);
+        }
+        fs::write(outside.join("track.bin"), &data).unwrap();
+        symlink(&outside, inside.join("alias")).unwrap();
+        fs::write(
+            inside.join("disc.cue"),
+            "FILE \"alias/track.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+
+        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
+        let err = create_chd_from_image(
+            &inside.join("disc.cue"),
+            &scratch.path().join("out.chd"),
+            &policy,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::InvalidArgument);
+        assert!(err.message().contains("escapes the source directory"));
+
+        fs::write(nested.join("track.bin"), &data).unwrap();
+        fs::write(
+            inside.join("nested.cue"),
+            "FILE \"nested/track.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+        let created = create_chd_from_image(
+            &inside.join("nested.cue"),
+            &scratch.path().join("nested.chd"),
+            &policy,
+            None,
+        )
+        .unwrap();
+        assert_eq!(created.track_count, Some(1));
     }
 
     #[test]
