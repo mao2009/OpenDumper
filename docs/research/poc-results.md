@@ -16,7 +16,7 @@ PoC は採用可否を判断するためのものであり、正式実装では�
 | POC-02 | cdrdao で PlayStation CD | `REAL_MEDIA_VERIFIED` (基本、DATA のみ) | 吸い出し・識別・libcdio・DuckStation 起動 (Owner)。CD-DA 混在は未検証 |
 | POC-03 | Aaru との比較 | `BLOCKED_ENVIRONMENT` | 実媒体アクセスは個別許可済みだが、Aaru/Redumper と .NET 10 が未導入 |
 | POC-04 | libchdman-rs で CHD 生成 | `BUILD_VERIFIED`, `SYNTHETIC_TEST_VERIFIED` | 合成 Mixed Mode BIN/CUE |
-| POC-05 | 公式 chdman との相互運用 | `BLOCKED_ENVIRONMENT` | chdman 未導入。libchdman 内の往復のみ確認 |
+| POC-05 | 公式 chdman との相互運用 | `SYNTHETIC_TEST_VERIFIED` (合成のみ) | 公式 chdman 0.264 で 5 合成 fixture（single-data、MODE2/2352、POSTGAP、PREGAP directive、INDEX 00 stored-gap）を双方向確認。OpenDumper 生成 CHD は chdman verify/restore 通過、chdman 生成 CHD は OpenDumper で verify/restore 確認。BIN bytes とトラック/論理タイムライン gap セマンティクスを確認。実媒体/エミュレーターは NOT_RUN |
 | POC-06 | opticaldiscs-rs で解析 | `BUILD_VERIFIED`, `SYNTHETIC_TEST_VERIFIED` | 合成 BIN/CUE と CHD |
 | POC-07 | Redump DAT 照合 | `SYNTHETIC_TEST_VERIFIED` (機構のみ) / Redump 互換性 `NOT_VERIFIED` | `tools/poc/redump_dat_match.py` |
 | POC-08 | libcdio 直接リンクの必要性 | `DOCUMENTED`, `SOURCE_VERIFIED` | 具体的不足を確認できず。ビルドなし |
@@ -158,20 +158,25 @@ source size=1411200 output size=1411200
 - 合成 Mixed Mode で論理データが往復一致する。
 - 公開 API は `create_from_cue`, `extract_to_cue`, `list_tracks`, `Chd::info`。
 
-未確認: MSRV (Cargo.toml に未記載)、公式 chdman との互換性、実媒体、aarch64。
+POC-04時点では未確認: MSRV (Cargo.toml に未記載)、公式 chdman との互換性、実媒体、aarch64。
 
 ## POC-05: 公式 chdman との相互運用
 
-**未実施 (`BLOCKED_ENVIRONMENT`)。** この環境に `chdman` がない。
-MAME 全体のビルドは Phase 0 の範囲と時間を超えるため行わない。
+**`SYNTHETIC_TEST_VERIFIED`（合成のみ）。実媒体/エミュレーターは NOT_RUN（未実施であり、示唆しない）。**
 
-POC-04 で libchdman-rs 内の create → extract 往復は確認したが、これは公式 chdman との
-相互運用の証明ではない。chdman が利用可能になった時点で以下を行う:
+初回 POC 時点ではこの環境に `chdman` がなく未実施だった（当時 `BLOCKED_ENVIRONMENT`）。その後の最終統合ラウンドで、公式 chdman 0.264 を用いた合成 fixture による相互運用確認を実施した（新規実行の報告ではなく、既存の確認結果の整合反映）。
 
-- libchdman 生成 CHD を `chdman verify` / `extractcd`
-- chdman 生成 CHD を libchdman で読む
-- 抽出データ、トラック構成、メタデータを比較
-- 圧縮ファイル全体のハッシュではなく論理データの同等性を比較
+確認内容（合成 fixture 5 件）:
+
+- fixture: single-data、MODE2/2352、POSTGAP、PREGAP directive、INDEX 00 stored-gap
+- 双方向: OpenDumper 生成 CHD を chdman で `verify` / `restore`（抽出）できることを確認。chdman 生成 CHD を OpenDumper で verify / restore できることを確認
+- 比較: BIN bytes の一致、およびトラック/論理タイムラインの gap セマンティクス（pregap/postgap/INDEX 00 stored-gap）の一致を確認
+
+未実施・制約:
+
+- 実媒体での相互運用は NOT_RUN
+- エミュレーターでの再生/起動確認は NOT_RUN
+- 上記は合成 fixture に限定された確認であり、実媒体互換性やエミュレーター互換性を保証しない
 
 ## POC-06: opticaldiscs-rs による解析
 
