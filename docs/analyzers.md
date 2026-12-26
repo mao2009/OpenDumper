@@ -186,8 +186,14 @@ Owner が承認するのは PR HEAD SHA であり、両者は同一ではない�
 - 実際の規約違反をベースラインに入れて隠蔽しない。
 - 新規ベースライン項目の採用は Owner 裁定を要する。
 
-現在のベースラインは 34 件で、cfg-gated テスト項目と re-export cycle 警告を含む。
+現在のベースラインは 40 件で、cfg-gated テスト項目と re-export cycle 警告を含む。
 `UNRESOLVED` は「適合確認済み」ではない。
+
+今回の +6 件 (ZMD 1 / CHD 4 / CLI 1) は AA-RS-008 の cfg 解析限界による UNRESOLVED であり、実際のアーキテクチャ違反の証拠ではない。
+対象は `crates/opendumper-app/src/zmd.rs` (`#[cfg(test)]`)、`crates/opendumper-platform-linux/src/chd.rs` (`is_executable_file` 内の `#[cfg(unix)]` / `#[cfg(not(unix))]` 分岐、`#[cfg(test)]` モジュール、`#[cfg(unix)]` テスト)、`crates/opendumper-cli/src/commands.rs` (`#[cfg(test)]`)。
+pinned architecture-analyzer-rs `check` は format/strict/manifest-path/contract のみを受け付け、cfg/feature 指定オプションがない (wrapper も渡さない)。
+同一公式コマンド・同一 pinned ツール/設定で base `e998c13b9d45565a93235e242c0e7bf5c790d3e6` は 34 件 PASS、candidate `5a37757f296af42030ac8ea379b1745a4ff92231` は 40 件 (上記 6 件の増分のみ) だった。
+これは適合証明ではなく、今回差分由来の当該 6 件以外の診断を吸収したものではない。更新後の正式 analyzer 実行はコミット後に supervisor が行う。
 
 ### 9.3.1 アナライザー側のベースライン機能
 

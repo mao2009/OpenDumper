@@ -15,6 +15,7 @@ pub mod mock;
 pub mod ports;
 pub mod process;
 pub mod service;
+pub mod zmd;
 
 pub use api::{
     API_SCHEMA_VERSION, MediaSummary, OutputKind, OutputPlan, OutputPolicy, OutputRequest,

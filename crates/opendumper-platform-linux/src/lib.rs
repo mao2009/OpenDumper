@@ -7,6 +7,7 @@
 
 pub mod artifact;
 pub mod cdrdao;
+pub mod chd;
 pub mod process;
 
 use std::fs;

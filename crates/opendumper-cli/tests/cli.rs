@@ -41,12 +41,12 @@ fn drives_json_is_one_document() {
 }
 
 #[test]
-fn dump_stub_exits_3_and_never_claims_success() {
+fn dump_chd_requires_output() {
     let output = run(&["--json", "dump", "--format", "chd"]);
-    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(output.status.code(), Some(2));
     let document = parse_single_json(&output);
     assert_eq!(document["ok"], false);
-    assert_eq!(document["error"]["code"], "NOT_IMPLEMENTED");
+    assert_eq!(document["error"]["code"], "INVALID_ARGUMENT");
 }
 
 #[test]
@@ -109,4 +109,22 @@ fn inspect_identifies_a_synthetic_pc_engine_image() {
     assert_eq!(document["data"]["platform"], "pc_engine_cd_rom2");
     assert_eq!(document["data"]["status"], "identified");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn verify_non_chd_still_not_implemented() {
+    let output = run(&["--json", "verify", "game.cue"]);
+    assert_eq!(output.status.code(), Some(3));
+    let document = parse_single_json(&output);
+    assert_eq!(document["ok"], false);
+    assert_eq!(document["error"]["code"], "NOT_IMPLEMENTED");
+}
+
+#[test]
+fn verify_chd_missing_file_is_structured_error() {
+    let output = run(&["--json", "verify", "/tmp/does-not-exist-opendumper.chd"]);
+    assert_ne!(output.status.code(), Some(0));
+    let document = parse_single_json(&output);
+    assert_eq!(document["ok"], false);
+    assert!(document["error"]["code"].is_string());
 }

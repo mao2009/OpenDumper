@@ -130,6 +130,7 @@ MSRV: Rust 1.88 (Owner 裁定 OD-002)。Edition 2024 (OD-003) で `cargo +1.88 c
 - CHD: libchdman-rs (BSD-3, 現行版) + 公式 chdman での相互運用検証
 - ドライブ列挙: 自前 sysfs / opticaldiscs `drives`
 - MCP: `rmcp` (Apache-2.0) を実装時に採用判断
+- ZMD パッケージング: `zmd-core` =0.2.0 (MIT, crates.io) をライブラリとして利用。crates.io 0.2.0 は `mao2009/zmd-rs` git sha `2929bb43011b48f6222188070a726d6baf0b239a` (tag `v0.2.0`) に対応。Issue #59 / round-1。ZMD 仕様ベースラインは `0.1.0-draft` (zmd-core 実装)。
 - libcdio: 具体的な不足が確認されるまで直接リンクしない
 
 OD-004, OD-006, OD-010 として Owner が承認済み。承認は実媒体での適合性確認を意味しない。

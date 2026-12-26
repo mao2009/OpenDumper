@@ -5,9 +5,13 @@
 **Official website: <https://mao2009.github.io/OpenDumper/>** (AI agents:
 [`llms.txt`](https://mao2009.github.io/OpenDumper/llms.txt)).
 
-Implemented: `dump` (`bin-toc`, `bin-cue`), `inspect --input`, `doctor`,
-`drives`, JSON output. Not implemented yet: `identify`, `verify`, `convert`,
-`resume`, `cancel`, the MCP server, CHD output, music-CD ripping and metadata.
+Implemented: `dump` (`bin-toc`, `bin-cue`, `chd` via TOC/BIN intermediate),
+`inspect --input`, `convert` (CUE/BIN or TOC/BIN -> CHD, CHD -> CUE/BIN),
+`verify` (CHD library integrity verification via `libchdman-rs`), `doctor`,
+`drives`, JSON output. Not implemented yet: standalone `identify`,
+non-CHD `verify`, `resume`, `cancel`, the MCP server, music-CD ripping and metadata.
+CHD support uses `libchdman-rs` (vendored MAME CHD core); official `chdman`
+interop is not executed automatically.
 
 OpenDumper is an open-source, AI-ready optical disc preservation tool focused on
 retro-game media: dumping, verification, format conversion and archival.
@@ -42,7 +46,7 @@ See [`docs/requirements.md`](docs/requirements.md) for the requirement IDs,
 | Rust workspace and Application API skeleton | implemented |
 | CLI `doctor` / `drives` | implemented |
 | Job state and preservation quality models | implemented (provisional) |
-| CLI verify/convert/MCP operations (and the remaining dump formats) | `NOT_IMPLEMENTED` stubs |
+| CLI MCP operations and unsupported verify/convert/dump cases | `NOT_IMPLEMENTED` / `UNSUPPORTED` stubs |
 | External process safety layer | implemented (Linux) |
 | cdrdao dump path (`dump --format bin-toc`) | implemented; real media dumped on PC Engine CD-ROM² and PlayStation |
 | CUE descriptor output (`dump --format bin-cue`) | implemented; TOC/CUE semantic validation; real media on both platforms |
@@ -71,7 +75,7 @@ replacing an existing installation.
 prebuilt x86_64 binary requires glibc 2.39 or newer (see the release notes).
 
 The CLI supports `--json` for machine-readable output. Image-format selection
-(`dump --format bin-toc|bin-cue`; `chd` is not implemented) is separate from output encoding.
+(`dump --format bin-toc|bin-cue|chd`, `convert` for CHD create/restore) is separate from output encoding.
 
 ## Documentation
 

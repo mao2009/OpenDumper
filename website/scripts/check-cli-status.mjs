@@ -24,9 +24,21 @@ export const PROBES = {
   'opendumper report': ['JOB'],
   'opendumper verify': ['IMAGE'],
   'opendumper compare': ['LEFT', 'RIGHT'],
-  'opendumper convert': ['IMAGE', '--format', 'bin-toc'],
   'opendumper mcp serve': [],
   'opendumper inspect': ['--drive', '/dev/null'],
+  'opendumper dump': ['--format', 'zmd', '--output', 'unused-dir'],
+};
+
+// Partial commands can expose explicitly unsupported variants without being
+// NOT_IMPLEMENTED as a whole. Keep these separate so status probes assert the
+// precise structured error instead of conflating UNSUPPORTED with a stub.
+export const UNSUPPORTED_PROBES = {
+  'opendumper convert': ['IMAGE.cue', '--format', 'bin-toc', '--output', 'unused.toc'],
+};
+
+// Supported format choices can be checked safely through help without touching
+// a device or requiring real media.
+export const HELP_PROBES = {
   'opendumper dump': ['--format', 'chd'],
 };
 
@@ -129,6 +141,34 @@ function probeNotImplemented(binary, commandPath, args) {
   return { commandPath, args, exitCode: result.status, code: error.code };
 }
 
+function probeUnsupported(binary, commandPath, args) {
+  const command = commandPath.split(' ').slice(1);
+  const result = run(binary, ['--json', ...command, ...args]);
+  if (result.status !== 3) {
+    throw new Error(
+      `${commandPath} ${args.join(' ')} exited ${result.status}, expected 3; ` +
+        'the CLI status map or implementation changed and must be reviewed',
+    );
+  }
+  const error = parseError(result, commandPath);
+  if (error?.code !== 'UNSUPPORTED') {
+    throw new Error(
+      `${commandPath} ${args.join(' ')} returned ${JSON.stringify(error?.code)}, ` +
+        'expected UNSUPPORTED',
+    );
+  }
+  return { commandPath, args, exitCode: result.status, code: error.code };
+}
+
+function probeHelp(binary, commandPath, args) {
+  const command = commandPath.split(' ').slice(1);
+  const result = run(binary, [...command, ...args, '--help']);
+  if (result.status !== 0 || !/^Usage:/m.test(result.stdout)) {
+    throw new Error(`${commandPath} ${args.join(' ')} --help did not succeed: ${result.stderr || result.stdout}`);
+  }
+  return { commandPath, args, exitCode: result.status, code: null };
+}
+
 function probeImplemented(binary, commandPath) {
   const command = commandPath.split(' ').slice(1);
   const result = run(binary, ['--json', ...command]);
@@ -162,7 +202,7 @@ function main() {
       commandPaths,
       statuses: statusDocument.statuses,
       knownUnimplemented: statusDocument.known_unimplemented ?? [],
-      probes: PROBES,
+      probes: { ...PROBES, ...UNSUPPORTED_PROBES },
     });
   } catch (error) {
     process.stderr.write(`check:cli-status failed:\n${error.message}\n`);
@@ -172,6 +212,12 @@ function main() {
   try {
     for (const [commandPath, args] of Object.entries(PROBES)) {
       results.push(probeNotImplemented(CLI_BINARY, commandPath, args));
+    }
+    for (const [commandPath, args] of Object.entries(UNSUPPORTED_PROBES)) {
+      results.push(probeUnsupported(CLI_BINARY, commandPath, args));
+    }
+    for (const [commandPath, args] of Object.entries(HELP_PROBES)) {
+      results.push(probeHelp(CLI_BINARY, commandPath, args));
     }
     for (const commandPath of IMPLEMENTED_LEAVES) results.push(probeImplemented(CLI_BINARY, commandPath));
   } catch (error) {
