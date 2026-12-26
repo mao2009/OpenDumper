@@ -110,7 +110,7 @@ CD-DA 音声トラックは 16bit PCM サンプル単位で little-endian へ変
 `chd` 出力は `dump --format bin-toc` の検証済み中間成果物を `libchdman-rs` で変換する構成（`toc2cue` が必要）。
 `convert` は `CUE/BIN` または `TOC/BIN` -> `CHD`、および `CHD` -> `CUE/BIN` をサポートする（`BIN` 単体は拒否）。
 `verify <file.chd>` は `libchdman-rs` の `Chd::verify()` によるライブラリ整合性検証（メタデータ読み取り + raw SHA 検証）を行う。公式 `chdman --verify` 相互運用ではない。
-公式 `chdman` 相互運用はこの環境では未実行。
+公式 chdman 0.264 との双方向相互運用は、5 つの合成 fixture（single-data、MODE2/2352、POSTGAP、PREGAP ディレクティブ、INDEX 00 格納ギャップ）で検証済み。OpenDumper 生成 CHD を chdman verify/restore、chdman 生成 CHD を OpenDumper verify/restore の両方向を確認し、BIN のバイト一致とトラック/タイムラインのギャップ意味論も確認した。実媒体およびエミュレータでの検証は NOT_RUN であり、含意しない。通常 CLI での自動検証を意味しない。
 
 ### 3.3 保存済みイメージの解析
 
