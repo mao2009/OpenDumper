@@ -10,6 +10,12 @@
       "option": "--drive",
       "value": null,
       "evidence": "commands.rs run_inspect: --drive calls not_implemented(\"inspect --drive\")."
+    },
+    {
+      "command": "opendumper dump",
+      "option": "--format",
+      "value": "zmd",
+      "evidence": "commands.rs run_dump: zmd is accepted by the format enum but calls not_implemented because ZMD is packaging, not dump output."
     }
   ],
   "statuses": {
@@ -38,8 +44,8 @@
       "evidence": "docs/cli.md §2: スタブ."
     },
     "opendumper dump": {
-      "status": "implemented",
-      "evidence": "docs/cli.md §2: bin-toc, bin-cue, and CHD output are implemented; CHD uses a validated TOC/BIN intermediate."
+      "status": "partial",
+      "evidence": "docs/cli.md §2: bin-toc, bin-cue, and CHD output are implemented; ZMD is not a dump format and returns NOT_IMPLEMENTED."
     },
     "opendumper status": {
       "status": "not_implemented",

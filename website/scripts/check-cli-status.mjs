@@ -26,6 +26,7 @@ export const PROBES = {
   'opendumper compare': ['LEFT', 'RIGHT'],
   'opendumper mcp serve': [],
   'opendumper inspect': ['--drive', '/dev/null'],
+  'opendumper dump': ['--format', 'zmd', '--output', 'unused-dir'],
 };
 
 // Partial commands can expose explicitly unsupported variants without being
