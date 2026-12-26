@@ -6,12 +6,6 @@
   ],
   "known_unimplemented": [
     {
-      "command": "opendumper dump",
-      "option": "--format",
-      "value": "chd",
-      "evidence": "commands.rs run_dump: ImageFormat::Chd calls not_implemented(\"dump --format chd\")."
-    },
-    {
       "command": "opendumper inspect",
       "option": "--drive",
       "value": null,
@@ -44,8 +38,8 @@
       "evidence": "docs/cli.md §2: スタブ."
     },
     "opendumper dump": {
-      "status": "partial",
-      "evidence": "docs/cli.md §2/§8.1: `bin-toc` and `bin-cue` are implemented; `chd` returns NOT_IMPLEMENTED."
+      "status": "implemented",
+      "evidence": "docs/cli.md §2: bin-toc, bin-cue, and CHD output are implemented; CHD uses a validated TOC/BIN intermediate."
     },
     "opendumper status": {
       "status": "not_implemented",
@@ -60,16 +54,36 @@
       "evidence": "docs/cli.md §2: スタブ."
     },
     "opendumper verify": {
-      "status": "not_implemented",
-      "evidence": "docs/cli.md §2: スタブ; README status table: NOT_IMPLEMENTED stub."
+      "status": "partial",
+      "evidence": "docs/cli.md §2: ZMD and CHD verification are implemented; other image formats remain stubs."
     },
     "opendumper compare": {
       "status": "not_implemented",
       "evidence": "docs/cli.md §2: スタブ."
     },
     "opendumper convert": {
-      "status": "not_implemented",
-      "evidence": "docs/cli.md §2: スタブ; README status table: NOT_IMPLEMENTED stub."
+      "status": "partial",
+      "evidence": "docs/cli.md §2: ZMD packaging and CHD create/restore are implemented; other formats remain stubs."
+    },
+    "opendumper archive": {
+      "status": "partial",
+      "evidence": "Archive has implemented package, validate, verify, and extract subcommands; this parent command groups them."
+    },
+    "opendumper archive package": {
+      "status": "implemented",
+      "evidence": "docs/cli.md §2: packages supported existing media into ZMD."
+    },
+    "opendumper archive validate": {
+      "status": "implemented",
+      "evidence": "docs/cli.md §2: validates ZMD structure and manifest."
+    },
+    "opendumper archive verify": {
+      "status": "implemented",
+      "evidence": "docs/cli.md §2: verifies CRC32 and SHA-256 for ZMD entries."
+    },
+    "opendumper archive extract": {
+      "status": "implemented",
+      "evidence": "docs/cli.md §2: safely extracts ZMD archives."
     },
     "opendumper report": {
       "status": "not_implemented",
