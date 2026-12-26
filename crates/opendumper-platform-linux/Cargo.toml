@@ -12,7 +12,9 @@ publish = false
 [dependencies]
 opendumper-core = { workspace = true }
 opendumper-app = { workspace = true }
+libchdman-rs = "0.289.7"
 nix = { version = "0.32.0", features = ["signal", "process", "fs"] }
+serde = { workspace = true }
 sha2 = "0.11.3"
 
 [lints]

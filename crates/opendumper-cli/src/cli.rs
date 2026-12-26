@@ -17,6 +17,8 @@ pub enum ImageFormat {
     BinCue,
     /// MAME Compressed Hunks of Data.
     Chd,
+    /// ZMD (ZIP Multi Disc) archive package.
+    Zmd,
 }
 
 /// Command-line interface.
@@ -63,6 +65,8 @@ pub enum Command {
     Compare(CompareArgs),
     /// Convert an existing image to another format.
     Convert(ConvertArgs),
+    /// ZMD archive operations (package, validate, verify, extract).
+    Archive(ArchiveArgs),
     /// Render a saved job report.
     Report(JobArgs),
     /// MCP server operations.
@@ -102,7 +106,7 @@ pub struct DumpArgs {
     /// Drive device path.
     #[arg(long, default_value = "/dev/sr0")]
     pub drive: PathBuf,
-    /// Image format to write (bin-toc, bin-cue; chd is not implemented).
+    /// Image format to write (bin-toc, bin-cue, or chd via TOC/BIN intermediate conversion; zmd is not a dump format).
     #[arg(long, value_enum, default_value_t = ImageFormat::BinToc)]
     pub format: ImageFormat,
     /// Output directory (must not exist).
@@ -154,14 +158,87 @@ pub struct CompareArgs {
 /// Arguments for format conversion.
 #[derive(Debug, Args)]
 pub struct ConvertArgs {
-    /// Existing image or CUE sheet path.
+    /// Existing image, CUE/TOC sheet, or dump directory.
     pub image: PathBuf,
     /// Target format.
     #[arg(long, value_enum)]
     pub format: ImageFormat,
-    /// Output path (not implemented yet; will refuse to overwrite existing data).
+    /// Output path.
     #[arg(long)]
     pub output: Option<PathBuf>,
+    /// Game title (ZMD packaging; defaults to the input file stem).
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Game platform identifier for ZMD packaging (for example `ps1`).
+    #[arg(long)]
+    pub platform: Option<String>,
+    /// Manifest JSON file for ZMD packaging (overrides --title/--platform defaults).
+    #[arg(long)]
+    pub manifest: Option<PathBuf>,
+}
+
+/// ZMD archive operations.
+#[derive(Debug, Args)]
+pub struct ArchiveArgs {
+    /// Archive operation.
+    #[command(subcommand)]
+    pub command: ArchiveCommand,
+}
+
+/// ZMD archive operations.
+#[derive(Debug, Subcommand)]
+pub enum ArchiveCommand {
+    /// Package existing media into a ZMD archive.
+    Package(ArchivePackageArgs),
+    /// Validate a ZMD archive structure and manifest.
+    Validate(ArchivePathArgs),
+    /// Verify CRC32/SHA-256 of every archive entry.
+    Verify(ArchivePathArgs),
+    /// Extract a ZMD archive safely.
+    Extract(ArchiveExtractArgs),
+}
+
+/// Arguments for packaging media into a ZMD archive.
+#[derive(Debug, Args)]
+pub struct ArchivePackageArgs {
+    /// Input media path (CUE/TOC/ISO/CHD file or dump directory). Repeatable.
+    #[arg(long = "input", required = true)]
+    pub inputs: Vec<PathBuf>,
+    /// Output `.zmd` path.
+    #[arg(long)]
+    pub output: PathBuf,
+    /// Game title (defaults to first input stem).
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Game platform identifier (for example `ps1`).
+    #[arg(long, default_value = "unknown")]
+    pub platform: String,
+    /// Manifest JSON file. When provided, title/platform are taken from it.
+    #[arg(long)]
+    pub manifest: Option<PathBuf>,
+    /// Replace an existing output file.
+    #[arg(long)]
+    pub overwrite: bool,
+}
+
+/// Arguments for archive operations that take a single archive path.
+#[derive(Debug, Args)]
+pub struct ArchivePathArgs {
+    /// ZMD archive path.
+    pub archive: PathBuf,
+}
+
+/// Arguments for archive extraction.
+#[derive(Debug, Args)]
+pub struct ArchiveExtractArgs {
+    /// ZMD archive path.
+    pub archive: PathBuf,
+    /// Destination directory.
+    #[arg(long)]
+    pub output: PathBuf,
+    /// Replace existing files.
+    #[arg(long)]
+    pub overwrite: bool,
 }
 
 /// MCP subcommands.

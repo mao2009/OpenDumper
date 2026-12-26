@@ -107,7 +107,10 @@ opendumper dump \
 `bin-cue` は `toc2cue` を用いて実装済み（TOC との意味的同等性を検証）。
 CD-DA 音声トラックは 16bit PCM サンプル単位で little-endian へ変換し、データトラックはバイト単位で維持する。
 `--subchannel` との併用は拒否する（サブチャンネルは CUE/BIN で表現できない）。
-`chd` は `NOT_IMPLEMENTED`。
+`chd` 出力は `dump --format bin-toc` の検証済み中間成果物を `libchdman-rs` で変換する構成（`toc2cue` が必要）。
+`convert` は `CUE/BIN` または `TOC/BIN` -> `CHD`、および `CHD` -> `CUE/BIN` をサポートする（`BIN` 単体は拒否）。
+`verify <file.chd>` は `libchdman-rs` の `Chd::verify()` によるライブラリ整合性検証（メタデータ読み取り + raw SHA 検証）を行う。公式 `chdman --verify` 相互運用ではない。
+公式 `chdman` 相互運用はこの環境では未実行。
 
 ### 3.3 保存済みイメージの解析
 
@@ -285,7 +288,6 @@ SHA-256 の出力は証跡として保存する。
 
 ### 未実装
 
-- CHD
 - C2 エラー検出
 - 音声オフセット補正
 - Redump DAT 照合

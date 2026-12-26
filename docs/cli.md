@@ -18,18 +18,20 @@
 | --- | --- | --- |
 | `doctor` | 環境・ドライブ・未実装機能の診断 | 実装済み |
 | `drives` | 光学ドライブ列挙 | 実装済み (Linux) |
-| `inspect --input PATH` | 保存済み TOC/BIN または CUE/BIN のプラットフォーム識別 | 実装済み |
+| `inspect --input PATH` | 保存済み TOC/BIN/CUE または ZMD (`ZmdArchive::probe`, 拡張子に依存しない) の識別 | 実装済み |
 | `inspect --drive PATH` | ドライブと媒体情報 | スタブ |
 | `identify --source SRC` | 媒体識別 | スタブ |
 | `plan --drive PATH` | 書き込みなしの計画表示 | スタブ |
 | `dump --drive PATH --format bin-toc --output DIR` | cdrdao による吸い出し | MVP 実装。実媒体 (Mixed Mode 1 媒体) で成功 |
 | `dump --drive PATH --format bin-cue --output DIR` | TOC/BIN + toc2cue による CUE/BIN 出力 | 実装。TOC/CUE の意味的同等性を検証 |
+| `dump --drive PATH --format chd --output FILE.chd` | TOC/BIN 中間生成後に CHD へ変換 | 実装。`zmd` は dump 出力形式としては未実装 |
 | `status JOB_ID` | ジョブ状態 | スタブ |
 | `cancel JOB_ID` | キャンセル | スタブ |
 | `resume JOB_ID` | 再開 | スタブ |
-| `verify IMAGE` | イメージ検証 | スタブ |
+| `verify IMAGE` | イメージ検証 | ZMD (`.zmd`) は probe + CRC32/SHA-256 検証を実装。CHD (`.chd`) はメタデータ/内部ハッシュ検証を実装。他形式はスタブ |
 | `compare LEFT RIGHT` | 比較 | スタブ |
-| `convert IMAGE --format FMT [--output PATH]` | 形式変換 | スタブ |
+| `convert IMAGE --format FMT [--output PATH]` | 形式変換 / ZMD パッケージ化 | `--format zmd` は既存メディア (CUE/TOC/ISO/CHD/ディレクトリ) から ZMD 生成を実装。CHD は `CUE/TOC/BIN -> CHD` と `CHD -> BIN/CUE` を実装。他形式はスタブ |
+| `archive package/validate/verify/extract` | ZMD アーカイブ操作 | 実装 (既存メディアからの生成、検証、展開) |
 | `report JOB_ID` | レポート表示 | スタブ |
 | `mcp serve` | MCP stdio サーバー | スタブ (Phase 1) |
 
@@ -40,7 +42,7 @@
 | `--json` | 機械可読 JSON を stdout に出す。 |
 | `--help`, `--version` | 標準のヘルプ・バージョン。 |
 
-`--format` は画像形式 (`bin-toc`, `bin-cue`, `chd`) の選択に使う (`chd` は未実装)。出力エンコードは `--json` で選ぶ。
+`--format` は画像形式 (`bin-toc`, `bin-cue`, `chd`, `zmd`) の選択に使う。`dump` では `bin-toc`/`bin-cue`/`chd` を実装し、`zmd` は未実装。`convert` では `zmd` パッケージ化と CHD 変換を実装。出力エンコードは `--json` で選ぶ。
 この区別は MCP のスキーマでも維持する。
 
 `--json` 指定時の引数解析エラー (例: `--format bogus`) は `INVALID_ARGUMENT` の
@@ -78,8 +80,8 @@ JSON 文書と終了コード 2 を返す。`--help` / `--version` は通常の�
   "schema_version": 1,
   "ok": false,
   "error": {
-    "code": "NOT_IMPLEMENTED",
-    "message": "dump --format chd is not implemented in this build",
+    "code": "INVALID_ARGUMENT",
+    "message": "dump requires --output",
     "context": null
   }
 }
