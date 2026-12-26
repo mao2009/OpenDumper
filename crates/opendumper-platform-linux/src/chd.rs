@@ -527,6 +527,170 @@ fn parse_toc_datafile_names(toc_path: &Path) -> Result<Vec<String>, OpenDumperEr
     Ok(names)
 }
 
+fn parse_cue_msf_frames(value: &str) -> Option<u32> {
+    let mut parts = value.split(':');
+    let (mm, ss, ff, None) = (parts.next()?, parts.next()?, parts.next()?, parts.next()) else {
+        return None;
+    };
+    if mm.len() != 2 || ss.len() != 2 || ff.len() != 2 {
+        return None;
+    }
+    let (mm, ss, ff) = (
+        mm.parse::<u32>().ok()?,
+        ss.parse::<u32>().ok()?,
+        ff.parse::<u32>().ok()?,
+    );
+    if ss >= 60 || ff >= 75 {
+        return None;
+    }
+    Some(mm * 60 * 75 + ss * 75 + ff)
+}
+
+#[allow(clippy::too_many_lines)] // One linear structural scan over libchdman-rs CUE output.
+fn validate_extracted_cue_references_bin(
+    cue_path: &Path,
+    expected_bin_name: &str,
+) -> Result<(), OpenDumperError> {
+    let names = parse_cue_file_names(cue_path)?;
+    if names.len() != 1 || names[0] != expected_bin_name {
+        return Err(OpenDumperError::new(
+            ErrorCode::Io,
+            format!(
+                "extractcd produced CUE with unexpected FILE reference(s): expected [\"{expected_bin_name}\"], got {names:?}"
+            ),
+        ));
+    }
+
+    let text = fs::read_to_string(cue_path).map_err(|error| {
+        OpenDumperError::new(
+            ErrorCode::Io,
+            format!("cannot read extracted CUE {}: {error}", cue_path.display()),
+        )
+    })?;
+    let mut saw_track = false;
+    let mut track_has_index01 = false;
+    let mut expected_track_num: u32 = 1;
+    let mut index00_frames: Option<u32> = None;
+    let mut index01_frames: Option<u32> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("TRACK ") {
+            if saw_track && !track_has_index01 {
+                return Err(OpenDumperError::new(
+                    ErrorCode::Io,
+                    "extractcd produced CUE with TRACK missing INDEX 01",
+                ));
+            }
+            let mut parts = rest.split_whitespace();
+            let number = parts.next().unwrap_or("");
+            let mode = parts.next();
+            if mode.is_none() || parts.next().is_some() {
+                return Err(OpenDumperError::new(
+                    ErrorCode::Io,
+                    format!("extractcd produced CUE with malformed TRACK line: {line}"),
+                ));
+            }
+            let track_num = number.parse::<u32>().map_err(|_| {
+                OpenDumperError::new(
+                    ErrorCode::Io,
+                    format!("extractcd produced CUE with invalid TRACK number: {line}"),
+                )
+            })?;
+            if track_num != expected_track_num {
+                return Err(OpenDumperError::new(
+                    ErrorCode::Io,
+                    format!(
+                        "extractcd produced CUE with non-sequential TRACK number: expected {expected_track_num:02}, got {line}"
+                    ),
+                ));
+            }
+            saw_track = true;
+            track_has_index01 = false;
+            index00_frames = None;
+            index01_frames = None;
+            expected_track_num += 1;
+        } else if let Some(rest) = line.strip_prefix("INDEX ") {
+            if !saw_track {
+                return Err(OpenDumperError::new(
+                    ErrorCode::Io,
+                    "extractcd produced CUE with INDEX outside TRACK",
+                ));
+            }
+            let mut parts = rest.split_whitespace();
+            let num = parts.next().unwrap_or("");
+            let msf = parts.next().unwrap_or("");
+            if parts.next().is_some() {
+                return Err(OpenDumperError::new(
+                    ErrorCode::Io,
+                    format!("extractcd produced CUE with invalid INDEX entry: {line}"),
+                ));
+            }
+            let frames = parse_cue_msf_frames(msf).ok_or_else(|| {
+                OpenDumperError::new(
+                    ErrorCode::Io,
+                    format!("extractcd produced CUE with invalid INDEX entry: {line}"),
+                )
+            })?;
+            match num {
+                "00" => {
+                    if index00_frames.is_some() {
+                        return Err(OpenDumperError::new(
+                            ErrorCode::Io,
+                            "extractcd produced CUE with duplicate INDEX 00",
+                        ));
+                    }
+                    if let Some(index01) = index01_frames
+                        && frames >= index01
+                    {
+                        return Err(OpenDumperError::new(
+                            ErrorCode::Io,
+                            "extractcd produced CUE with INDEX 00 not before INDEX 01",
+                        ));
+                    }
+                    index00_frames = Some(frames);
+                }
+                "01" => {
+                    if index01_frames.is_some() {
+                        return Err(OpenDumperError::new(
+                            ErrorCode::Io,
+                            "extractcd produced CUE with duplicate INDEX 01",
+                        ));
+                    }
+                    if let Some(index00) = index00_frames
+                        && index00 >= frames
+                    {
+                        return Err(OpenDumperError::new(
+                            ErrorCode::Io,
+                            "extractcd produced CUE with INDEX 00 not before INDEX 01",
+                        ));
+                    }
+                    index01_frames = Some(frames);
+                    track_has_index01 = true;
+                }
+                _ => {
+                    return Err(OpenDumperError::new(
+                        ErrorCode::Io,
+                        format!("extractcd produced CUE with unsupported INDEX number: {num}"),
+                    ));
+                }
+            }
+        }
+    }
+    if saw_track && !track_has_index01 {
+        return Err(OpenDumperError::new(
+            ErrorCode::Io,
+            "extractcd produced CUE with TRACK missing INDEX 01",
+        ));
+    }
+    if !saw_track {
+        return Err(OpenDumperError::new(
+            ErrorCode::Io,
+            "extractcd produced CUE missing TRACK/INDEX structure",
+        ));
+    }
+    Ok(())
+}
+
 fn safe_join(base: &Path, name: &str) -> Result<PathBuf, OpenDumperError> {
     let rel = Path::new(name);
     if rel.is_absolute()
@@ -759,6 +923,7 @@ pub fn extract_chd_to_cuebin(
             "extractcd produced an empty BIN",
         ));
     }
+    validate_extracted_cue_references_bin(&temp_cue, "disc.bin")?;
 
     // Commit as a directory containing disc.cue + disc.bin.
     let stage = work.path().join("final");
@@ -1150,5 +1315,445 @@ mod tests {
             "limitation must include the underlying error: {}",
             limitations[1]
         );
+    }
+
+    fn write_mode1_bin(path: &Path, sectors: u32, fill: u8) {
+        let mut data = Vec::new();
+        for i in 0..sectors {
+            let mut sector = vec![fill; 2352];
+            sector[0] = 0x00;
+            for b in &mut sector[1..11] {
+                *b = 0xff;
+            }
+            sector[11] = 0x00;
+            sector[15] = 0x01; // MODE1
+            let lba = i + 150;
+            let m =
+                u8::try_from(lba / (75 * 60)).expect("synthetic LBA minutes must fit in BCD byte");
+            let sec = u8::try_from((lba / 75) % 60).expect("seconds must fit in u8");
+            let fr = u8::try_from(lba % 75).expect("frames must fit in u8");
+            sector[12] = ((m / 10) << 4) | (m % 10);
+            sector[13] = ((sec / 10) << 4) | (sec % 10);
+            sector[14] = ((fr / 10) << 4) | (fr % 10);
+            data.extend_from_slice(&sector);
+        }
+        fs::write(path, &data).unwrap();
+    }
+
+    #[test]
+    fn cue_same_basename_different_dirs_roundtrips_distinct_bytes() {
+        // CR-01 probe: two different BIN sources share the same basename in different
+        // directories. The CUE references them by different relative paths.
+        let scratch = Scratch::new("same-basename-cue");
+        let a = scratch.path().join("a");
+        let b = scratch.path().join("b");
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        write_mode1_bin(&a.join("track.bin"), 150, 0xA1);
+        write_mode1_bin(&b.join("track.bin"), 150, 0xB2);
+
+        // Canonical sources are distinct.
+        let a_can = fs::canonicalize(a.join("track.bin")).unwrap();
+        let b_can = fs::canonicalize(b.join("track.bin")).unwrap();
+        assert_ne!(a_can, b_can, "sources must be distinct files");
+        let a_bytes = fs::read(&a_can).unwrap();
+        let b_bytes = fs::read(&b_can).unwrap();
+        assert_ne!(a_bytes, b_bytes, "source bytes must differ");
+
+        fs::write(
+            scratch.path().join("disc.cue"),
+            "FILE \"a/track.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"b/track.bin\" BINARY\n  TRACK 02 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+
+        // Observe staging destinations through the actual CUE staging helper.
+        let work = scratch.path().join("work");
+        fs::create_dir_all(&work).unwrap();
+        let mut limitations = Vec::new();
+        let staged_cue =
+            prepare_cue_in_workdir(&scratch.path().join("disc.cue"), &work, &mut limitations)
+                .unwrap();
+        assert!(staged_cue.exists());
+        // Staging destinations preserve relative paths (no basename collapse).
+        let staged_a = work.join("a/track.bin");
+        let staged_b = work.join("b/track.bin");
+        assert!(staged_a.exists(), "staged a/track.bin missing");
+        assert!(staged_b.exists(), "staged b/track.bin missing");
+        assert_eq!(fs::read(&staged_a).unwrap(), a_bytes);
+        assert_eq!(fs::read(&staged_b).unwrap(), b_bytes);
+
+        // Actual conversion path.
+        let out_chd = scratch.path().join("out.chd");
+        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
+        let created =
+            create_chd_from_image(&scratch.path().join("disc.cue"), &out_chd, &policy, None)
+                .unwrap();
+        assert_eq!(created.operation, "create");
+
+        let restored = scratch.path().join("restored");
+        let extract = extract_chd_to_cuebin(&out_chd, &restored, &policy).unwrap();
+        assert_eq!(extract.operation, "extract");
+
+        // Restored BIN must contain both tracks' distinct bytes in order.
+        let restored_bin = fs::read(restored.join("disc.bin")).unwrap();
+        assert_eq!(restored_bin.len(), a_bytes.len() + b_bytes.len());
+        assert_eq!(&restored_bin[..a_bytes.len()], a_bytes.as_slice());
+        assert_eq!(&restored_bin[a_bytes.len()..], b_bytes.as_slice());
+
+        // Generated/restored CUE references.
+        let restored_cue = fs::read_to_string(restored.join("disc.cue")).unwrap();
+        assert!(restored_cue.contains("TRACK 01"));
+        assert!(restored_cue.contains("TRACK 02"));
+        assert_eq!(fs::read(&a_can).unwrap(), a_bytes, "source A changed");
+        assert_eq!(fs::read(&b_can).unwrap(), b_bytes, "source B changed");
+    }
+
+    #[test]
+    fn toc_nested_single_source_roundtrips_and_staging_is_unambiguous() {
+        // CR-01 probe (TOC path): nested path + basename-preserving toc2cue output.
+        // Confirms no same-basename collision when there is a single canonical source.
+        let scratch = Scratch::new("toc-nested");
+        let nested = scratch.path().join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        // 150 sectors = 2 seconds
+        write_mode1_bin(&nested.join("track.bin"), 150, 0xC3);
+        let source_bytes = fs::read(nested.join("track.bin")).unwrap();
+
+        let toc = scratch.path().join("disc.toc");
+        fs::write(
+            &toc,
+            "CD_ROM\n\n// Track 1\nTRACK MODE1_RAW\nNO COPY\nNO PRE_EMPHASIS\nTWO_CHANNEL_AUDIO\nDATAFILE \"nested/track.bin\" 00:02:00\n",
+        )
+        .unwrap();
+
+        // Confirm toc2cue is available (actual conversion path dependency).
+        let toc2cue_exe = match resolve_toc2cue(None) {
+            Ok(exe) => exe,
+            Err(e) => {
+                eprintln!("skipping TOC path probe: {e}");
+                return;
+            }
+        };
+
+        // Observe generated CUE refs and staging destinations via actual helpers.
+        let work = scratch.path().join("work");
+        fs::create_dir_all(&work).unwrap();
+        let temp_cue = work.join("disc.cue");
+        let warnings = run_toc2cue(&toc2cue_exe, &toc, &temp_cue, Duration::from_secs(30)).unwrap();
+        let generated_cue = fs::read_to_string(&temp_cue).unwrap();
+        assert!(
+            generated_cue.contains("FILE \"nested/track.bin\" BINARY")
+                || generated_cue.contains("FILE \"track.bin\" BINARY"),
+            "unexpected toc2cue CUE: {generated_cue}"
+        );
+
+        let mut limitations = warnings;
+        link_referenced_bins(&toc, &temp_cue, &work, &mut limitations).unwrap();
+
+        // The CUE-referenced path must exist in staging and match canonical source bytes.
+        let cue_names = parse_cue_file_names(&temp_cue).unwrap();
+        assert_ne!(cue_names.len(), 0);
+        for name in &cue_names {
+            let staged = work.join(name);
+            assert!(staged.exists(), "staged CUE ref missing: {name}");
+            assert_eq!(
+                fs::read(&staged).unwrap(),
+                source_bytes,
+                "staged bytes mismatch for {name}"
+            );
+        }
+
+        // Also verify the canonical source is the expected one.
+        let toc_names = parse_toc_datafile_names(&toc).unwrap();
+        assert_eq!(toc_names, vec!["nested/track.bin".to_string()]);
+        let canonical = canonical_file_within(
+            &scratch.path().join("nested/track.bin"),
+            scratch.path(),
+            "referenced BIN",
+        )
+        .unwrap();
+        assert_eq!(fs::read(&canonical).unwrap(), source_bytes);
+
+        // Actual full conversion path.
+        let out_chd = scratch.path().join("out.chd");
+        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
+        let created = create_chd_from_image(&toc, &out_chd, &policy, None).unwrap();
+        assert_eq!(created.operation, "create");
+        let restored = scratch.path().join("restored");
+        extract_chd_to_cuebin(&out_chd, &restored, &policy).unwrap();
+        let restored_bin = fs::read(restored.join("disc.bin")).unwrap();
+        assert_eq!(restored_bin, source_bytes);
+        assert_eq!(
+            fs::read(&canonical).unwrap(),
+            source_bytes,
+            "source BIN changed"
+        );
+    }
+
+    #[test]
+    fn toc_duplicate_same_source_reference_roundtrips() {
+        // CR-01 probe: same source BIN referenced twice by TOC (legal duplicate reference).
+        let scratch = Scratch::new("toc-dup-same-source");
+        write_mode1_bin(&scratch.path().join("disc.bin"), 300, 0xD4);
+        let source_bytes = fs::read(scratch.path().join("disc.bin")).unwrap();
+        let toc = scratch.path().join("disc.toc");
+        fs::write(
+            &toc,
+            "CD_ROM\n\nTRACK MODE1_RAW\nNO COPY\nNO PRE_EMPHASIS\nTWO_CHANNEL_AUDIO\nDATAFILE \"disc.bin\" 00:02:00\n\nTRACK MODE1_RAW\nNO COPY\nNO PRE_EMPHASIS\nTWO_CHANNEL_AUDIO\nDATAFILE \"disc.bin\" #150 00:02:00\n",
+        )
+        .unwrap();
+
+        if resolve_toc2cue(None).is_err() {
+            eprintln!("skipping TOC path probe: toc2cue not found");
+            return;
+        }
+
+        // Parser dedupes identical source names.
+        let names = parse_toc_datafile_names(&toc).unwrap();
+        assert_eq!(names, vec!["disc.bin".to_string()]);
+
+        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
+        let out_chd = scratch.path().join("out.chd");
+        let created = create_chd_from_image(&toc, &out_chd, &policy, None).unwrap();
+        assert_eq!(created.operation, "create");
+
+        let restored = scratch.path().join("restored");
+        extract_chd_to_cuebin(&out_chd, &restored, &policy).unwrap();
+        let restored_bin = fs::read(restored.join("disc.bin")).unwrap();
+        assert_eq!(restored_bin, source_bytes);
+        let restored_cue = fs::read_to_string(restored.join("disc.cue")).unwrap();
+        assert!(restored_cue.contains("TRACK 01"));
+        assert!(restored_cue.contains("TRACK 02"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cue_same_basename_symlink_is_rejected_not_collided() {
+        use std::os::unix::fs::symlink;
+
+        // CR-01 probe (symlink case): same basename in different dirs, second is symlink.
+        let scratch = Scratch::new("same-basename-symlink");
+        let a = scratch.path().join("a");
+        let b = scratch.path().join("b");
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        write_mode1_bin(&a.join("track.bin"), 150, 0xA1);
+        write_mode1_bin(&scratch.path().join("real_other.bin"), 150, 0xB2);
+        symlink(scratch.path().join("real_other.bin"), b.join("track.bin")).unwrap();
+
+        fs::write(
+            scratch.path().join("disc.cue"),
+            "FILE \"a/track.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"b/track.bin\" BINARY\n  TRACK 02 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+
+        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
+        let err = create_chd_from_image(
+            &scratch.path().join("disc.cue"),
+            &scratch.path().join("out.chd"),
+            &policy,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::InvalidArgument);
+        let msg = err.message().to_ascii_lowercase();
+        assert!(
+            msg.contains("symlink") || msg.contains("escapes"),
+            "unexpected error: {msg}"
+        );
+        assert!(!scratch.path().join("out.chd").exists());
+    }
+
+    #[test]
+    fn toc_same_basename_different_sources_is_rejected_before_staging_collision() {
+        // CR-01 actual conversion path (TOC): two different-source BINs with the same
+        // basename in different dirs. This is the latent link_referenced_bins collision
+        // shape; the actual toc2cue gate must reject it before staging.
+        let scratch = Scratch::new("toc-same-basename-collision");
+        let t1 = scratch.path().join("track1");
+        let t2 = scratch.path().join("track2");
+        fs::create_dir_all(&t1).unwrap();
+        fs::create_dir_all(&t2).unwrap();
+        write_mode1_bin(&t1.join("audio.bin"), 150, 0x11);
+        write_mode1_bin(&t2.join("audio.bin"), 150, 0x22);
+
+        let t1_bytes = fs::read(t1.join("audio.bin")).unwrap();
+        let t2_bytes = fs::read(t2.join("audio.bin")).unwrap();
+        assert_ne!(t1_bytes, t2_bytes, "synthetic source bytes must differ");
+        let t1_can = fs::canonicalize(t1.join("audio.bin")).unwrap();
+        let t2_can = fs::canonicalize(t2.join("audio.bin")).unwrap();
+        assert_ne!(t1_can, t2_can, "canonical sources must differ");
+
+        let toc = scratch.path().join("disc.toc");
+        fs::write(
+            &toc,
+            "CD_ROM\n\nTRACK MODE1_RAW\nNO COPY\nNO PRE_EMPHASIS\nTWO_CHANNEL_AUDIO\nDATAFILE \"track1/audio.bin\" 00:02:00\n\nTRACK MODE1_RAW\nNO COPY\nNO PRE_EMPHASIS\nTWO_CHANNEL_AUDIO\nDATAFILE \"track2/audio.bin\" 00:02:00\n",
+        )
+        .unwrap();
+
+        if resolve_toc2cue(None).is_err() {
+            eprintln!("skipping TOC path probe: toc2cue not found");
+            return;
+        }
+
+        let out_chd = scratch.path().join("out.chd");
+        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
+        let err = create_chd_from_image(&toc, &out_chd, &policy, None).unwrap_err();
+
+        // Actual path evidence: toc2cue rejects this multi-datafile TOC before our
+        // staging runs, so the latent basename-collision code path is not reachable.
+        let msg = err.message().to_ascii_lowercase();
+        assert!(
+            msg.contains("toc2cue"),
+            "expected toc2cue rejection, got: {}",
+            err.message()
+        );
+        assert!(
+            msg.contains("multiple data files"),
+            "expected toc2cue multi-datafile rejection detail, got: {}",
+            err.message()
+        );
+
+        // No output CHD and source files remain byte-identical.
+        assert!(
+            !out_chd.exists(),
+            "output CHD must not be created on rejection"
+        );
+        assert!(
+            !scratch.path().join("out.chd.tmp").exists(),
+            "no temp output must remain"
+        );
+        assert_eq!(fs::read(t1.join("audio.bin")).unwrap(), t1_bytes);
+        assert_eq!(fs::read(t2.join("audio.bin")).unwrap(), t2_bytes);
+    }
+
+    #[test]
+    fn extracted_cue_validation_accepts_expected_disc_bin_reference() {
+        let scratch = Scratch::new("cue-ok");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+        validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap();
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_missing_file_reference() {
+        let scratch = Scratch::new("cue-missing-file");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(&cue, "REM malformed cue with no FILE line\n").unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("unexpected FILE reference"));
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_wrong_bin_name() {
+        let scratch = Scratch::new("cue-wrong-name");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"other.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("other.bin"));
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_multiple_file_references() {
+        let scratch = Scratch::new("cue-multi-file");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"disc2.bin\" BINARY\n",
+        )
+        .unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("unexpected FILE reference"));
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_correct_file_but_missing_track_index() {
+        let scratch = Scratch::new("cue-no-track");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(&cue, "FILE \"disc.bin\" BINARY\n").unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("missing TRACK/INDEX structure"));
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_invalid_index_msf() {
+        let scratch = Scratch::new("cue-bad-index");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 99:99:99\n",
+        )
+        .unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("invalid INDEX entry"));
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_track_missing_index01() {
+        let scratch = Scratch::new("cue-missing-index01");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 00 00:00:00\n",
+        )
+        .unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("TRACK missing INDEX 01"));
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_non_sequential_track_number() {
+        let scratch = Scratch::new("cue-bad-track-num");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"disc.bin\" BINARY\n  TRACK 02 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("non-sequential TRACK number"));
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_duplicate_index01() {
+        let scratch = Scratch::new("cue-dup-index01");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n    INDEX 01 00:01:00\n",
+        )
+        .unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("duplicate INDEX 01"));
+    }
+
+    #[test]
+    fn extracted_cue_validation_rejects_index00_not_before_index01() {
+        let scratch = Scratch::new("cue-index00-after");
+        let cue = scratch.path().join("disc.cue");
+        fs::write(
+            &cue,
+            "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 00 00:02:00\n    INDEX 01 00:01:00\n",
+        )
+        .unwrap();
+        let err = validate_extracted_cue_references_bin(&cue, "disc.bin").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Io);
+        assert!(err.message().contains("INDEX 00 not before INDEX 01"));
     }
 }
