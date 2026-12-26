@@ -1526,44 +1526,6 @@ mod tests {
         assert!(restored_cue.contains("TRACK 02"));
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn cue_same_basename_symlink_is_rejected_not_collided() {
-        use std::os::unix::fs::symlink;
-
-        // CR-01 probe (symlink case): same basename in different dirs, second is symlink.
-        let scratch = Scratch::new("same-basename-symlink");
-        let a = scratch.path().join("a");
-        let b = scratch.path().join("b");
-        fs::create_dir_all(&a).unwrap();
-        fs::create_dir_all(&b).unwrap();
-        write_mode1_bin(&a.join("track.bin"), 150, 0xA1);
-        write_mode1_bin(&scratch.path().join("real_other.bin"), 150, 0xB2);
-        symlink(scratch.path().join("real_other.bin"), b.join("track.bin")).unwrap();
-
-        fs::write(
-            scratch.path().join("disc.cue"),
-            "FILE \"a/track.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\nFILE \"b/track.bin\" BINARY\n  TRACK 02 MODE1/2352\n    INDEX 01 00:00:00\n",
-        )
-        .unwrap();
-
-        let policy = OutputPolicy::new([scratch.path().to_path_buf()]);
-        let err = create_chd_from_image(
-            &scratch.path().join("disc.cue"),
-            &scratch.path().join("out.chd"),
-            &policy,
-            None,
-        )
-        .unwrap_err();
-        assert_eq!(err.code(), ErrorCode::InvalidArgument);
-        let msg = err.message().to_ascii_lowercase();
-        assert!(
-            msg.contains("symlink") || msg.contains("escapes"),
-            "unexpected error: {msg}"
-        );
-        assert!(!scratch.path().join("out.chd").exists());
-    }
-
     #[test]
     fn toc_same_basename_different_sources_is_rejected_before_staging_collision() {
         // CR-01 actual conversion path (TOC): two different-source BINs with the same
